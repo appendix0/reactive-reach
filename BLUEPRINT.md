@@ -1,9 +1,10 @@
-# Reactive Reach — Project Blueprint (DRAFT v0.2, 2026-11-06)
+# Reactive Reach — Project Blueprint (DRAFT v0.3, 2026-11-06)
 
 Target: RoPhi Lab (Robotics & Physical AI), Prof. Yonghyeon Lee, Yonsei AI.
-**Hard limit: 3 weeks. This is a small reproduction plus a latency study, not a paper.**
-Status: draft for Roy + Codex review. Not a preregistration. H1–H4 get sealed
-(`/preregister`) before the first comparison run.
+**Hard limit: 3 weeks. A small reproduction plus a latency study, not a paper.**
+Status: draft. Codex reviewed v0.1 and v0.2 (Dispatch ae66722b, a44049eb); v0.3
+applies both reviews. Not a preregistration. H1–H4 are sealed (`/preregister`)
+before the comparison runs.
 
 ---
 
@@ -23,14 +24,28 @@ GPU for training and reports **no solve times**.
 
 | Q | Answered by |
 |---|---|
-| Q1 Learning efficiency and safety: structure vs end-to-end, and how much of it is just the action space | A vs B0 vs B |
-| Q2 Does RL escape the field's local minima (2025 paper's stated limitation)? | B vs C on ~10 trap scenes |
+| Q1 Efficiency and safety: structure vs end-to-end. How much is the action space, how much is the QP? | A vs P vs B |
+| Q2 Does RL escape the field's local minima (2025 paper's stated limitation)? | B vs C on frozen trap scenes |
 | Q3 Per-step latency (p50 **and** p99) vs DoF and constraint count | latency study, no RL needed |
 
 The 2026 paper already shows end-to-end RL losing badly (5F success 13.2 % vs
-81.4 %). **"B beats A" is a replication.** The new parts are Q2's trap test and Q3.
+81.4 %). **"B beats A" is a replication.** The new parts are Q1's split, Q2 and Q3.
 
-## 2. What we copy from the papers, what we change
+## 2. Skills this project trains (and where)
+
+| Skill | Where in the project |
+|---|---|
+| Differential kinematics: Jacobians, damped least squares, null space | P and the QP builder (`control/`) |
+| Formulating a QP: objective, linearised constraints, slack, infeasibility | `control/qp.py`. This is the lab interns' first task (QP-based IK). |
+| Collision geometry: signed distances and their gradients | sphere model + distance Jacobians |
+| Reactive control: velocity fields, feed-forward, local minima | C (`control/field.py`) |
+| MuJoCo modelling: MJCF, actuators, PD, substeps | env, synthetic chains |
+| Off-policy RL engineering: SAC, replay, reward design, action spaces | A / P / B training, SAC-vs-SB3 gate |
+| Experimental design: controlled comparisons, confounds, paired evaluation, preregistration | §4, §6, §8 |
+| Real-time systems measurement: tail latency, core pinning, noise floors | §7 |
+| Reproducible research: provenance per run, honest negative results | `runs/`, write-up |
+
+## 3. What we copy from the papers, what we change
 
 | | Lee 2025 (2509.01044) | Lee 2026 (2605.03363) | **Here** |
 |---|---|---|---|
@@ -46,66 +61,91 @@ C follows the 2025 paper: **no repulsive term**, obstacles enter only as QP
 constraints. We add target-velocity feed-forward, because the 2025 paper's
 moving-target failure came from having no prediction, and C should not be a strawman.
 
-## 3. Conditions (three learned arms + one non-learned)
+## 4. Conditions (framework)
 
-Shared across arms: task, reward, SAC hyper-parameters, network, step budget,
-seeds, and the low level (q̇ → integrated position target → Menagerie PD).
+```
+             upper layer                      lower layer                       low level
+A  : SAC ─ 7-D q̇ ──────────────────────────── clip to q̇_max ──────────────┐
+P  : SAC ─ 3-D v_ee ── damped LS: q̇ = Jᵀ(JJᵀ+λI)⁻¹v ─────────────────────┤
+B  : SAC ─ 3-D v_ee ── QP: min‖Jq̇−v‖²+λ‖q̇‖² s.t. limits, collisions ───┼─► q_target += q̇·dt ─► Menagerie PD ─► MuJoCo
+C  : field(target, v_target) ── same QP as B ─────────────────────────────┘
+```
 
 | Arm | Policy outputs | Joint command from | Learns |
 |---|---|---|---|
-| **A** end-to-end | 7-D q̇ (clipped to q̇_max) | policy | yes |
-| **B0** task space, no QP | 3-D v_ee | damped pseudo-inverse J⁺v | yes |
+| **A** end-to-end | 7-D q̇ | policy (clipped) | yes |
+| **P** task space, no constraints | 3-D v_ee | damped least squares | yes |
 | **B** RL + QP (2026) | 3-D v_ee | joint-space QP | yes |
-| **C** field + QP (2025) | attractor + target feed-forward | joint-space QP | no |
+| **C** field + QP (2025) | — | joint-space QP | no |
 
-**Why B0 is the only extra arm.** Aljalbout et al. (arXiv 2312.03673) found
-Cartesian action spaces explore better in simulation. Without B0, a B-over-A gain
-cannot be split into "task space helps" (A→B0) and "QP helps" (B0→B). B0 costs ~20
-lines. The full 2×2 (adding a QP safety filter on A) is **cut**: future work.
+**Controls that make the comparison interpretable:**
+- Shared across arms: observation, reward, SAC hyper-parameters, network, step
+  budget, seeds, low level.
+- **P and B share command scaling and λ.** With no active constraint, the QP's
+  solution *is* the damped least-squares solution. A unit test checks that P and B
+  give the same q̇ on constraint-inactive states. P vs B then isolates the constraints.
+- **Critic sees the raw policy command in every arm.** The projection (clip / DLS /
+  QP) is treated as part of the environment. The executed q̇ is logged for all arms.
+- **Smoothness penalty in common physical units:** ‖Δq̇_executed‖² (rad/s) for
+  every arm, never on the raw action, whose units differ per arm.
 
-## 4. Task
+Why P: Aljalbout et al. (arXiv 2312.03673) found Cartesian action spaces explore
+better in simulation, so A→B alone mixes "task space helps" with "QP helps".
+A→P is the action-space effect and P→B the constraint effect.
+**Limitation (stated):** with no QP-filtered A arm, we cannot say whether
+constraints help a joint-action policy equally.
+
+## 5. Task
 
 - Robot: Menagerie `panda_nohand.xml`, 7-DoF. Physics 500 Hz, control 100 Hz, episode 8 s.
 - Target: random linear-bounce trajectory, speed U(0, 0.15) m/s.
 - Success: EE within 2 cm of target for 0.5 s, no collision.
-- Obstacles: 0–2 spheres (r 4–8 cm), half of them moving ≤ 0.1 m/s.
+- **Obstacles: at most 2 spheres in every scene, training and evaluation.** r 4–8 cm,
+  half of them moving ≤ 0.1 m/s. Fixed encoding: 2 slots × (centre, velocity,
+  radius, present-flag). Policy and QP see the same obstacles.
 - Robot collision model: ~2 spheres per link, analytic distances. Self-collision out of scope.
-- Observation (same for all arms): q, q̇, p_ee, p_target, v_target, obstacle
-  centres/radii/velocities (padded to 2), previous action.
-- Reward (same for all arms): −distance − w_c·collision − w_s·‖Δa‖² + success
-  bonus. Weights fixed on a C/A pilot, then frozen.
+- Observation (same for all arms): q, q̇, p_ee, p_target, v_target, obstacle slots,
+  previous executed q̇.
+- Reward (same for all arms): −distance − w_c·collision − w_s‖Δq̇_exec‖² + success
+  bonus. Weights fixed on a pilot, then frozen.
 - QP infeasibility (smoke: 2/2000 random states): collision rows get a heavily
   penalised slack. Slack > 0 is logged as a violation event.
-- **Trap set:** ~10 fixed scenes (target behind a sphere pair with a narrow gap,
-  "U" of 3 spheres). **Each one is checked to actually trap C before any training.**
 
-## 5. Evaluation (kept to what fits 3 weeks)
+## 6. Trap scenes (Q2): frozen before training
 
-- **Efficiency:** success vs env steps. **3 seeds**, ≤ 200 k steps per run. Mean ±
-  95 % bootstrap CI. No claims of significance beyond what 3 seeds support.
-- **Safety:** per-episode collisions, joint-limit violations, slack events.
-- **Robustness (zero-shot, 3 perturbations only):** push on a link (30 N, 0.1 s),
-  target speed 0.3 m/s, actuator delay 2 steps. Metrics: success and tracking error.
-  Cut: payload, observation noise, more obstacles.
-- **Traps:** success rate of C vs B (vs A, B0) on the trap set.
+- **Evaluation set:** ~10 scenes from a **frozen geometry rule**, e.g. a target behind
+  a 2-sphere pair whose gap is smaller than the forearm sphere. Sampled from fixed
+  parameter ranges and seeds. **Not selected by whether C fails.**
+- Each scene gets an **independent collision-free witness trajectory** (offline
+  joint-space RRT, ~100 lines), proving it is reachable. Scenes without a witness
+  are replaced by the rule, not by hand.
+- **All outcomes kept**, including C successes. Reported **paired per scene**
+  (scene × arm table), so 10 scenes stay interpretable.
+- Hand-picked scenes where C stalls are **illustrations only**, shown separately and
+  never scored.
 
-## 6. Latency and scaling study (the differentiator)
+## 7. Latency study (Q3, the differentiator)
 
-Runs without RL, so it is done in parallel in week 1–2.
+Runs without RL, in parallel during weeks 1–2. Three timing classes are kept separate:
 
-- **Per step:** policy inference + QP build (Python) + QP solve. Report p50, p99,
-  max over ≥ 10⁴ steps from **real C rollouts**, not random states.
-- **Solvers:** DAQP, quadprog, OSQP (warm start on/off).
-- **Scaling:** synthetic MJCF chains at 7 / 14 / 28 DoF × collision rows
-  {10, 50, 150, 300}. One heat map per solver, with the p99 = 2 ms and 10 ms contours.
-- **Hardware:** this OCI Ampere (Neoverse-N1, aarch64) vs x86 Codespaces. Pin
-  the core (`taskset`) and report an idle noise floor. Results are indicative
-  because both machines are shared VMs.
-- Cut: compiled build path, real high-DoF Menagerie models, Pi/Jetson.
+1. **C controller step** (no network): obs → QP build → solve.
+2. **B end-to-end step**: obs → policy inference → QP build → solve.
+3. **Synthetic-chain scaling**: QP build + solve only.
+
+- Classes 1–2 are timed over **whole rollouts, failures included** (≥ 10⁴ steps), not random states.
+- Report p50, p99, max, % of steps over budget. Budgets: 10 ms (policy rate), 2 ms
+  (papers' 500 Hz QP rate).
+- Solvers: DAQP, quadprog, OSQP.
+- Scaling: chains at 7 / 14 / 28 DoF × collision rows {10, 50, 150, 300}. Heat map
+  per solver, with the 2 ms / 10 ms p99 contours.
+- **If p99 never crosses a budget, report the observed range. Do not extrapolate a crossing.**
+- Hygiene: `taskset` core pinning, idle noise floor, versions + host in every result file.
+- **Priority:** real 7-DoF ARM rollouts first. Cut order if time is short:
+  x86 second host → warm-start sweep → (only then) anything else. P is never cut for these.
 
 ### Smoke result already in hand (`bench/results/smoke_arm_20261106.txt`)
-7-DoF Panda, 30 inequality rows + velocity bounds, 2000 random states, qpsolvers
-wrapper, cold start, Neoverse-N1, single run:
+Component timing only, 7-DoF Panda, 30 rows, 2000 random states, cold start,
+Neoverse-N1, one shared VM:
 
 | | p50 | p99 | max |
 |---|---|---|---|
@@ -115,69 +155,77 @@ wrapper, cold start, Neoverse-N1, single run:
 | ProxQP | 53 µs | 116 µs | 360 µs |
 | OSQP | 889 µs | 990 µs | 3293 µs |
 
-Provisional reading: 7-DoF fits easily. **Solver choice matters ~40×.** OSQP, the
-solver both papers name for MuJoCo, has a tail over 2 ms. The Python build, not
-the solve, dominates. These are leads, not claims.
+Leads, not claims: 7-DoF fits easily. Solver choice matters ~40×. OSQP has a tail
+over 2 ms. The Python build dominates the solve.
 
-## 7. Hypotheses (sealed before the comparison runs)
+## 8. Hypotheses (sealed before the comparison runs)
 
-- **H1:** B reaches 80 % success in fewer steps than A. Most of the gap is A→B0 (action space).
-- **H2:** B and C have ~0 collisions/limit violations (bounded by slack events). A and B0 do not.
-- **H3:** C fails most trap scenes. B solves more of them.
-- **H4:** QP time grows super-linearly in DoF × rows. 7-DoF is within 2 ms at p99 with
-  an active-set solver. A budget-crossing point appears inside the sweep.
+- **H1:** B reaches 80 % success in fewer steps than A. Most of the gap is A→P (action space).
+- **H2:** B and C have ~0 collisions/limit violations (bounded by slack events). A and P do not.
+- **H3:** On the frozen trap set, B succeeds on more scenes than C (paired per scene).
+- **H4:** QP time grows super-linearly in DoF × rows. 7-DoF stays within 2 ms at p99
+  with an active-set solver.
 
-"A wins somewhere" is a valid outcome to report. For example, B's 3-D action
-cannot choose the elbow posture, so B may stall where A routes around.
+"A wins somewhere" is a valid outcome. For example, B's 3-D action cannot choose
+the elbow posture, so B may stall where A routes around.
 
-## 8. Implementation
+## 9. Evaluation (3-week size)
+
+- Efficiency: success vs env steps, **3 seeds**, ≤ 200 k steps per run, mean ± 95 %
+  bootstrap CI. No claims beyond what 3 seeds support.
+- Safety: per-episode collisions, joint-limit violations, slack events.
+- Robustness (zero-shot, 3 perturbations): push on a link (30 N, 0.1 s), target speed
+  0.3 m/s, actuator delay 2 steps. Report success and tracking error.
+- Traps: the paired scene × arm table (§6).
+
+## 10. Implementation
 
 ```
 reactive-reach/
-  envs/reach_env.py     gymnasium env, scenes (incl. trap set), perturbations
-  control/qp.py         one QP builder shared by B and C
-  control/field.py      C;  control/pinv.py  B0
+  envs/reach_env.py     gymnasium env, scene sampler, frozen trap rule, perturbations
+  envs/witness.py       joint-space RRT witness for trap scenes
+  control/qp.py         one QP builder (B, C);  control/dls.py  P;  control/field.py  C
   agents/               Roy's CS285 SAC + SB3 wrapper
-  bench/                qp_latency_smoke.py, latency_study.py, chains.py
-  analysis/             curves, violations, latency heat map
+  bench/                qp_latency_smoke.py, rollout_timing.py, chains.py
+  analysis/             curves, violations, trap table, latency heat map
+  tests/                P == B on inactive constraints; QP feasibility; distance gradients
   runs/<arm>/<seed>/    git SHA, config, versions, host (gitignored)
 ```
 
-- Installed and working on aarch64 (2026-11-06): mujoco 3.17.0, mink, qpsolvers
-  (daqp, osqp, proxqp, quadprog). Menagerie Panda in `third_party/` (sparse clone).
-- mink is a cross-check for our QP builder only. The experiment QP stays explicit,
-  so solver and timing are under our control.
-- **SAC gate (1 day max):** Roy's SAC vs SB3 SAC, one seed each on the A pilot.
-  If they disagree materially, SB3 is used for all arms and the difference is noted.
-- Compute: 3 arms × 3 seeds × ≤ 200 k steps = 9 runs, ~0.5–1 h each (to be measured).
-  Overnight on this box.
+- Installed and working on aarch64: mujoco 3.17.0, mink, qpsolvers (daqp, osqp,
+  proxqp, quadprog). Menagerie Panda in `third_party/`.
+- mink is a cross-check for the QP builder only. The experiment QP stays explicit.
+- **SAC gate (≤ 1 day):** Roy's SAC vs SB3 SAC, one seed each on an A pilot. If they
+  disagree materially, use SB3 for all arms and note it.
+- **Time a real B pilot before committing the 9 runs** (3 arms × 3 seeds). B pays a
+  QP every env step, so it is the slowest arm. If the 9 runs don't fit two nights,
+  cut steps, not arms.
 
-## 9. Three-week plan
+## 11. Three-week plan
 
-| Week | Deliverable | Gate to pass |
+| Week | Deliverable | Gate |
 |---|---|---|
-| **W1** | env, QP builder, C working on moving targets; trap set verified to trap C; latency study on 7-DoF real rollouts | C succeeds on easy scenes and fails on traps |
-| **W2** | SAC gate; reward frozen; **preregistration sealed + `/preflight`**; 9 runs (A, B0, B × 3 seeds) overnight; scaling sweep + x86 numbers | runs complete with provenance |
-| **W3** | eval (robustness, traps), figures, 2–4 page write-up, README, email draft | every number traces to a run |
+| **W1** | env, QP builder + tests, C on moving targets; trap rule + witnesses frozen; C and B-shaped rollout timing on ARM | P==B test passes; every trap scene has a witness |
+| **W2** | SAC gate; B pilot timed; reward frozen; **`/preregister` + `/preflight`**; 9 runs; chain scaling sweep | runs complete with provenance |
+| **W3** | robustness + trap eval, figures, 2–4 page write-up, README, email draft | every number traces to a run |
 
-Slack: if W1 slips, drop B0 robustness, then x86. Keep traps and the latency heat map.
-Out of scope: grasping, GPU/MJX, 500 Hz split, 6-D action, the safety-filter arm.
+Out of scope (binding): grasping, GPU/MJX, 500 Hz split, 6-D action, QP-filtered A arm, >2 obstacles.
 
-## 10. Risks
+## 12. Risks
 
 | Risk | Mitigation |
 |---|---|
-| A never learns | report it (it matches the 2026 paper); shared target-speed curriculum |
-| Trap scenes don't trap C | verified in W1 before training |
+| A never learns | report it (matches the 2026 paper); shared target-speed curriculum |
+| Trap rule yields no real traps | still report paired outcomes. "C rarely stalls on this rule" is itself the answer to Q2 |
 | Own SAC bug | 1-day SB3 gate |
+| B training too slow on CPU | pilot timed first; reduce steps, keep arms |
 | Noisy p99 on shared VMs | core pinning, noise floor, many samples, "indicative" wording |
-| Scope creep | §9 out-of-scope list is binding |
 
-## 11. Key references (verified to exist 2026-11-06)
+## 13. Key references (verified to exist 2026-11-06)
 
 - Lee, Lin, Alexiev, Kim. arXiv 2509.01044 (2025): field + QP.
 - Lee, Lee, Alexiev, Lin, Jeon, Kim. arXiv 2605.03363 (2026): RL + QP.
-- Aljalbout et al. arXiv 2312.03673: action spaces in manipulation RL. Motivates B0.
+- Aljalbout et al. arXiv 2312.03673: action spaces in manipulation RL. Motivates P.
 - Martín-Martín et al. VICES, IROS 2019 (arXiv 1906.08880): task-space RL actions.
 - Van Wyk et al. Geometric Fabrics, arXiv 2405.02250: alternative structured safe action space (discussion only).
 - Khatib 1986: potential fields and their local minima.
@@ -187,13 +235,13 @@ Out of scope: grasping, GPU/MJX, 500 Hz split, 6-D action, the safety-filter arm
 Before the write-up: `/validate-bib`, then `/verify-claims`. Only abstracts of
 Aljalbout and Dinh have been read so far.
 
-## 12. Email framing
+## 14. Email framing
 
 "I reproduced your lab's field → RL+QP structure at small scale on reaching,
-separated the action-space effect from the QP's, and measured what the per-step QP
-costs on CPU." Humble, reproduction-first. One figure (latency heat map), one table (arms).
+separated the action-space effect from the constraint effect, and measured what the
+per-step QP costs on CPU." Humble, reproduction-first. One figure (latency heat map),
+one table (arms).
 
-## 13. Open decisions for Roy
+## 15. Open decision for Roy
 
-1. Keep B0 (recommended, ~20 lines) or run the minimal A/B/C only?
-2. Start date for W1. Is the email due before or after discharge (2026-12-09)?
+- W1 start date, and whether the email is due before or after discharge (2026-12-09).
