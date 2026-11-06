@@ -1,9 +1,9 @@
-# Reactive Reach — Project Blueprint (DRAFT v0.3, 2026-11-06)
+# Reactive Reach — Project Blueprint (v0.4, 2026-11-06 — ready for W1 on 2026-11-12)
 
 Target: RoPhi Lab (Robotics & Physical AI), Prof. Yonghyeon Lee, Yonsei AI.
 **Hard limit: 3 weeks. A small reproduction plus a latency study, not a paper.**
-Status: draft. Codex reviewed v0.1 and v0.2 (Dispatch ae66722b, a44049eb); v0.3
-applies both reviews. Not a preregistration. H1–H4 are sealed (`/preregister`)
+Status: Codex reviewed v0.1, v0.2, v0.3 (Dispatch ae66722b, a44049eb, da5d5a6b);
+v0.4 applies the final review. No further blueprint round planned. Not a preregistration. H1–H4 are sealed (`/preregister`)
 before the comparison runs.
 
 ---
@@ -24,12 +24,15 @@ GPU for training and reports **no solve times**.
 
 | Q | Answered by |
 |---|---|
-| Q1 Efficiency and safety: structure vs end-to-end. How much is the action space, how much is the QP? | A vs P vs B |
+| Q1 Efficiency and safety: structure vs end-to-end. How much is the controller contrast (A→P), how much the constraints (P→B)? | A vs P vs B |
 | Q2 Does RL escape the field's local minima (2025 paper's stated limitation)? | B vs C on frozen trap scenes |
 | Q3 Per-step latency (p50 **and** p99) vs DoF and constraint count | latency study, no RL needed |
 
-The 2026 paper already shows end-to-end RL losing badly (5F success 13.2 % vs
-81.4 %). **"B beats A" is a replication.** The new parts are Q1's split, Q2 and Q3.
+For context, not as numerical targets: on five-finger grasping, the 2026 paper
+reports end-to-end at 13.2 %, its single-agent hierarchy at 80.9 % and its
+multi-agent hierarchy at 81.4 % success (Table II). We **adapt the lab's
+hierarchy to Panda reaching**. B outperforming A would confirm a known direction.
+The new parts are Q1's split, Q2 and Q3.
 
 ## 2. Skills this project trains (and where)
 
@@ -52,7 +55,7 @@ The 2026 paper already shows end-to-end RL losing badly (5F success 13.2 % vs
 | Upper layer | hand-designed field | PPO, 4096 IsaacLab envs | SAC (CPU, sample-efficient) |
 | Action | — | 6-D palm twist | 3-D EE linear velocity |
 | QP | ‖ẋ_des − Jq̇‖² terms | ‖tracking‖² + λ‖q̇‖² | same as 2026 |
-| Constraints | d + (∂d/∂q)q̇H ≥ ε; q_min ≤ q+q̇H ≤ q_max; \|q̇\| ≤ q̇_max | same | same |
+| Constraints | d + (∂d/∂q)q̇H ≥ ε; q_min ≤ q+q̇H ≤ q_max; \|q̇\| ≤ q̇_max | same | same + obstacle velocity in the collision row (§5) |
 | Solver | OSQP | GPU IPM (CusADi); OSQP in MuJoCo | DAQP / quadprog / OSQP |
 | Rates | 100 Hz plan / 500 Hz control | 100 Hz policy / 500 Hz QP | one 100 Hz loop; latency judged vs 10 ms and 2 ms |
 | Solve time | not reported | **not reported** | **measured** |
@@ -91,7 +94,10 @@ C  : field(target, v_target) ── same QP as B ──────────�
 
 Why P: Aljalbout et al. (arXiv 2312.03673) found Cartesian action spaces explore
 better in simulation, so A→B alone mixes "task space helps" with "QP helps".
-A→P is the action-space effect and P→B the constraint effect.
+A→P is the contrast between two controllers. It changes the action coordinates,
+the velocity mapping and the clipping behaviour together, and is described as
+such, not as a pure "action-space effect". P→B estimates the added constraints
+under the matched task-space mapping.
 **Limitation (stated):** with no QP-filtered A arm, we cannot say whether
 constraints help a joint-action policy equally.
 
@@ -108,17 +114,30 @@ constraints help a joint-action policy equally.
   previous executed q̇.
 - Reward (same for all arms): −distance − w_c·collision − w_s‖Δq̇_exec‖² + success
   bonus. Weights fixed on a pilot, then frozen.
+- **Collision row with obstacle motion.** With n the outward normal from obstacle to
+  robot point: d + H·nᵀ(J_p q̇ − v_obs) ≥ ε − s, s ≥ 0. Unit test: an approaching
+  sphere where the static row (v_obs = 0) passes but the relative-motion row
+  detects danger.
 - QP infeasibility (smoke: 2/2000 random states): collision rows get a heavily
-  penalised slack. Slack > 0 is logged as a violation event.
+  penalised slack s.
+- **Three counts, kept separate:** (i) simulator contacts at **physics substeps**
+  (the ground truth for "collision"), (ii) slack above a declared tolerance, (iii)
+  solver failures. Zero slack at a control tick does not bound collisions between
+  ticks or under PD lag, so (i) is what H2 is judged on.
 
 ## 6. Trap scenes (Q2): frozen before training
 
 - **Evaluation set:** ~10 scenes from a **frozen geometry rule**, e.g. a target behind
   a 2-sphere pair whose gap is smaller than the forearm sphere. Sampled from fixed
   parameter ranges and seeds. **Not selected by whether C fails.**
+- **Trap scenes are static:** target and obstacles are frozen for this diagnostic.
+  Motion is tested in the other evaluations. A snapshot witness then genuinely
+  proves feasibility.
 - Each scene gets an **independent collision-free witness trajectory** (offline
-  joint-space RRT, ~100 lines), proving it is reachable. Scenes without a witness
-  are replaced by the rule, not by hand.
+  joint-space RRT, ~100 lines), time-parameterised under the velocity limits and
+  checked against the 8 s deadline + 0.5 s hold. Scenes without a witness are
+  replaced by the rule, not by hand. **Witness timeouts and replacements are logged**,
+  so the selection is reproducible.
 - **All outcomes kept**, including C successes. Reported **paired per scene**
   (scene × arm table), so 10 scenes stay interpretable.
 - Hand-picked scenes where C stalls are **illustrations only**, shown separately and
@@ -136,8 +155,11 @@ Runs without RL, in parallel during weeks 1–2. Three timing classes are kept s
 - Report p50, p99, max, % of steps over budget. Budgets: 10 ms (policy rate), 2 ms
   (papers' 500 Hz QP rate).
 - Solvers: DAQP, quadprog, OSQP.
-- Scaling: chains at 7 / 14 / 28 DoF × collision rows {10, 50, 150, 300}. Heat map
-  per solver, with the 2 ms / 10 ms p99 contours.
+- Scaling (timed path: QP build + solve, Python, per solver): **two one-factor sweeps**,
+  (a) DoF 7 / 14 / 28 at fixed rows, (b) rows 10 / 50 / 150 / 300 at fixed DoF, plus
+  the full grid as a heat map only if time allows.
+- **Deadline claims use paired per-tick rollout timings** (build + solve on the same
+  tick), never components summed from different states.
 - **If p99 never crosses a budget, report the observed range. Do not extrapolate a crossing.**
 - Hygiene: `taskset` core pinning, idle noise floor, versions + host in every result file.
 - **Priority:** real 7-DoF ARM rollouts first. Cut order if time is short:
@@ -156,15 +178,21 @@ Neoverse-N1, one shared VM:
 | OSQP | 889 µs | 990 µs | 3293 µs |
 
 Leads, not claims: 7-DoF fits easily. Solver choice matters ~40×. OSQP has a tail
-over 2 ms. The Python build dominates the solve.
+over 2 ms. The Python build (206 µs, measured on **one repeated state**) exceeds
+DAQP's solve but is well below OSQP's. Solves were on random states, so the two are
+not paired. The rollout timing in W1 replaces this.
 
 ## 8. Hypotheses (sealed before the comparison runs)
 
-- **H1:** B reaches 80 % success in fewer steps than A. Most of the gap is A→P (action space).
-- **H2:** B and C have ~0 collisions/limit violations (bounded by slack events). A and P do not.
-- **H3:** On the frozen trap set, B succeeds on more scenes than C (paired per scene).
-- **H4:** QP time grows super-linearly in DoF × rows. 7-DoF stays within 2 ms at p99
-  with an active-set solver.
+- **H1:** B reaches 80 % success in fewer steps than A. Most of the gap appears
+  in the A→P controller contrast. Seeds that never reach 80 % within budget are
+  **censored at the budget** and reported as "not reached". Individual seed curves
+  are always shown.
+- **H2:** B and C have ~0 substep collisions and limit violations. A and P do not.
+- **H3:** On the frozen static trap set, B succeeds on more scenes than C (paired per scene).
+- **H4:** On the timed path (§7), QP time grows super-linearly in DoF (rows fixed)
+  and in rows (DoF fixed). 7-DoF Panda rollouts stay within 2 ms at p99 with an
+  active-set solver.
 
 "A wins somewhere" is a valid outcome. For example, B's 3-D action cannot choose
 the elbow posture, so B may stall where A routes around.
@@ -205,9 +233,9 @@ reactive-reach/
 
 | Week | Deliverable | Gate |
 |---|---|---|
-| **W1** | env, QP builder + tests, C on moving targets; trap rule + witnesses frozen; C and B-shaped rollout timing on ARM | P==B test passes; every trap scene has a witness |
-| **W2** | SAC gate; B pilot timed; reward frozen; **`/preregister` + `/preflight`**; 9 runs; chain scaling sweep | runs complete with provenance |
-| **W3** | robustness + trap eval, figures, 2–4 page write-up, README, email draft | every number traces to a run |
+| **W1** (11/12–11/18) | env, QP builder + tests, C on moving targets; trap rule + witnesses frozen; C and B-shaped rollout timing on ARM | P==B and approaching-sphere tests pass; every trap scene has a logged witness |
+| **W2** (11/19–11/25) | SAC gate; B pilot timed; reward frozen; **`/preregister` + `/preflight`**; 9 runs; chain scaling sweep | runs complete with provenance |
+| **W3** (11/26–12/02) | robustness + trap eval, figures, 2–4 page write-up, README, email draft | every number traces to a run |
 
 Out of scope (binding): grasping, GPU/MJX, 500 Hz split, 6-D action, QP-filtered A arm, >2 obstacles.
 
@@ -237,11 +265,12 @@ Aljalbout and Dinh have been read so far.
 
 ## 14. Email framing
 
-"I reproduced your lab's field → RL+QP structure at small scale on reaching,
-separated the action-space effect from the constraint effect, and measured what the
+"I adapted your lab's field → RL+QP hierarchy to Panda reaching at small scale,
+separated the controller contrast from the constraint effect, and measured what the
 per-step QP costs on CPU." Humble, reproduction-first. One figure (latency heat map),
 one table (arms).
 
-## 15. Open decision for Roy
+## 15. Schedule
 
-- W1 start date, and whether the email is due before or after discharge (2026-12-09).
+- W1 starts **2026-11-12**. W3 ends 2026-12-02, one week before discharge (2026-12-09).
+- Still open: when the email goes out (after W3 by default).
