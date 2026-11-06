@@ -1,0 +1,6 @@
+# 2026-11-06T04:50:22+00:00 Model name: Neoverse-N1 nproc=4 mujoco=3.17.0
+build (jacobians+assembly): p50 206us p99 241us  rows=30
+daqp      p50      22us  p99      45us  max     332us  fail 2/2000
+quadprog  p50      45us  p99      72us  max     238us  fail 2/2000
+proxqp    p50      53us  p99     116us  max     360us  fail 4/2000
+osqp      p50     889us  p99     990us  max    3293us  fail 2/2000
