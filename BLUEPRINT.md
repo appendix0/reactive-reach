@@ -1,12 +1,14 @@
 # Structure vs End-to-End in Reactive Control — Project Blueprint
 
-v0.5, 2026-11-06. Ready for W1 on 2026-11-12. Repo: `reactive-reach`.
+v0.6, 2026-11-13. W1 began 2026-11-12. Repo: `reactive-reach`.
 **Hard limit: 3 weeks. A focused study, not a paper.**
 Audience: RL, robot-learning and control labs. The first application is RoPhi Lab
 (Yonsei AI). Lab-specific framing lives only in §15.
 Status: Codex reviewed v0.1–v0.3 (Dispatch ae66722b, a44049eb, da5d5a6b). v0.4
 applied the final review. v0.5 reframes the problem generally and renames the arms
-by mechanism, with no change to the experiment. Not a preregistration. H1–H4 are
+by mechanism, with no change to the experiment. v0.6 states one primary objective
+with a cut order, drops the "edge" claim, replaces lab-specific justifications with
+general ones, splits H1 and moves the trap work to W2. Not a preregistration. H1–H4 are
 sealed (`/preregister`) before the comparison runs.
 
 ---
@@ -34,11 +36,20 @@ fabrics. That raises three questions, each of which matters beyond any single pa
    rarely report solve time. Does it fit the control budget, at the tail, and where
    does it stop fitting?
 
-## 1. Question
+## 1. Objective and questions
 
-> What does a constraint layer between a learned policy and the joints buy over
-> end-to-end RL, what does it cost, and is the per-step optimisation affordable on
-> edge CPUs?
+**Primary objective.** In one controlled MuJoCo experiment, measure **what a
+constraint layer between a learned policy and the joints buys (learning speed,
+safety) and what it costs (CPU time per control tick).**
+
+Everything else supports that statement. Priority, cut from the bottom:
+
+| Tier | Work | Why it is here |
+|---|---|---|
+| **Core** | E2E / TS-DLS / TS-QP comparison (efficiency, safety) + per-tick latency on 7-DoF rollouts | the benefit and the cost |
+| 2 | latency scaling sweeps (DoF, rows) | where the cost grows; cheap, needs no RL |
+| 3 | trap scenes: TS-QP vs Field-QP | does learning beat a hand-designed upper layer |
+| 4 | robustness tests, x86 host, warm-start sweep | breadth |
 
 | Q | Answered by |
 |---|---|
@@ -144,9 +155,12 @@ velocity mapping and clipping together, and is described as such, not as a pure
 mapping. **Stated limitation:** with no QP-filtered E2E arm, we cannot say whether
 constraints help a joint-action policy equally.
 
-Field-QP has **no repulsive term**: obstacles enter only as QP constraints, matching
-Lee 2025. It gets target-velocity feed-forward so it is not a strawman on moving
-targets (Lee 2025's moving-target failure came from having no prediction).
+Field-QP has **no repulsive term**. In both QP arms the constraint layer owns
+obstacle avoidance and the upper layer supplies only intent, so Field-QP and TS-QP
+differ in exactly one thing: a hand-designed versus a learned upper layer. The
+field gets target-velocity feed-forward because a pure attractor lags any moving
+target by construction, which would make it a strawman. (Lee 2025 uses the same
+division of labour and reports the lag failure.)
 
 ## 5. Task
 
@@ -175,7 +189,7 @@ targets (Lee 2025's moving-target failure came from having no prediction).
 Zero-shot, train nominal → test perturbed: push on a link (30 N, 0.1 s), target
 speed 0.3 m/s, actuator delay 2 steps. Report success and tracking error.
 
-## 7. Trap scenes (Q2), frozen before training
+## 7. Trap scenes (Q2, tier 3), frozen before training
 
 - **Evaluation set:** ~10 scenes from a **frozen geometry rule** (e.g. target behind a
   2-sphere pair whose gap is narrower than the forearm sphere), drawn from fixed
@@ -196,8 +210,13 @@ Runs without RL, in parallel during weeks 1–2. Three timing classes, kept sepa
 3. **Synthetic-chain scaling**: QP build + solve only.
 
 - Classes 1–2 timed over **whole rollouts, failures included** (≥ 10⁴ steps).
-- Report p50, p99, max, % of steps over budget. Budgets: 10 ms (100 Hz policy),
-  2 ms (500 Hz, a typical QP rate on Franka-class arms and the rate in Lee et al.).
+- Report p50, p99, max, % of steps over budget. A budget is one loop period: 10 ms
+  (this project's 100 Hz loop), with 2 ms (500 Hz) and 1 ms (1 kHz) drawn as
+  stricter lines to show headroom for faster loops.
+- **Solve time and build time are reported separately.** The build is Python here
+  and would be compiled on a robot, so the solver time is the number that transfers.
+- **Not an edge-hardware claim.** The ARM host is a datacentre VM (Neoverse-N1) on
+  shared hardware. Results say what the QP costs on a CPU core, not on an embedded board.
 - Solvers: DAQP, quadprog, OSQP.
 - Scaling (timed path: Python build + solve, per solver), **two one-factor sweeps**:
   DoF 7 / 14 / 28 at fixed rows; rows 10 / 50 / 150 / 300 at fixed DoF. Full grid
@@ -205,8 +224,7 @@ Runs without RL, in parallel during weeks 1–2. Three timing classes, kept sepa
 - **Deadline claims use paired per-tick timings** (build + solve on the same tick).
 - **If p99 never crosses a budget, report the observed range. No extrapolated crossing.**
 - Hygiene: `taskset` pinning, idle noise floor, versions + host in every result file.
-- **Priority:** 7-DoF ARM rollouts first. Cut order if short: x86 host →
-  warm-start sweep. TS-DLS is never cut for these.
+- **Priority:** 7-DoF ARM rollouts first (core). Cut order in §1.
 
 ### Smoke result already in hand (`bench/results/smoke_arm_20261106.txt`)
 Component timing only, 7-DoF Panda, 30 rows, 2000 random states, cold start,
@@ -226,11 +244,15 @@ but is well below OSQP's. The two are unpaired. W1 rollout timing replaces this.
 
 ## 9. Hypotheses (sealed before the comparison runs)
 
-- **H1:** TS-QP reaches 80 % success in fewer steps than E2E, and most of the gap
-  appears in the E2E→TS-DLS contrast. Seeds that never reach 80 % are **censored at
-  the budget** ("not reached"). Individual seed curves are always shown.
+- **H1:** TS-QP reaches 80 % success in fewer steps than E2E. Seeds that never reach
+  80 % are **censored at the budget** ("not reached"). Individual seed curves are
+  always shown.
+- **E1 (exploratory, not a hypothesis test):** how the E2E→TS-QP gap splits between
+  E2E→TS-DLS and TS-DLS→TS-QP. Three seeds cannot test this, so it is reported
+  descriptively.
 - **H2:** TS-QP and Field-QP have ~0 substep collisions and limit violations. E2E and TS-DLS do not.
-- **H3:** On the frozen static trap set, TS-QP succeeds on more scenes than Field-QP (paired).
+- **H3 (tier 3, dropped with the trap scenes if they are cut):** On the frozen static
+  trap set, TS-QP succeeds on more scenes than Field-QP (paired).
 - **H4:** On the timed path (§8), QP time grows super-linearly in DoF (rows fixed) and
   in rows (DoF fixed). 7-DoF rollouts stay within 2 ms at p99 with an active-set solver.
 
@@ -272,17 +294,21 @@ reactive-reach/
 
 | Week | Deliverable | Gate |
 |---|---|---|
-| **W1** (11/12–11/18) | env, QP builder + tests, Field-QP on moving targets; trap rule + witnesses frozen; Field-QP and TS-QP-shaped rollout timing on ARM | DLS==QP and approaching-sphere tests pass; every trap scene has a logged witness |
-| **W2** (11/19–11/25) | SAC gate; TS-QP pilot timed; reward frozen; **`/preregister` + `/preflight`**; 9 runs; chain scaling sweep | runs complete with provenance |
-| **W3** (11/26–12/02) | robustness + trap eval, figures, 2–4 page write-up, public README, per-lab emails | every number traces to a run |
+| **W1** (11/12–11/18) | env, QP builder + tests, TS-DLS mapping, Field-QP on moving targets; per-tick rollout timing on ARM (Field-QP, and TS-QP with an untrained policy) | DLS==QP and approaching-sphere tests pass; Field-QP reaches moving targets |
+| **W2** (11/19–11/25) | SAC gate; TS-QP pilot timed; reward frozen; trap rule + witnesses frozen (tier 3); **`/preregister` + `/preflight`**; 9 runs; chain scaling sweep | runs complete with provenance; trap set frozen before preregistration, or dropped |
+| **W3** (11/26–12/02) | core analysis first; then trap eval and robustness if time; figures, 2–4 page write-up, public README, per-lab emails | every number traces to a run |
 
 Out of scope (binding): grasping, GPU/MJX, 500 Hz split, 6-D action, QP-filtered E2E arm, >2 obstacles.
+
+**Successor projects (not this one):** the same benefit-against-cost question on GPU
+(a batched QP inside parallel simulation for training, and GPU solve cost at
+deployment); grasping; a QP-filtered E2E arm.
 
 ## 13. Risks
 
 | Risk | Mitigation |
 |---|---|
-| E2E never learns | report it (consistent with Lee 2026); shared target-speed curriculum |
+| E2E never learns | report it (prior work reports the same direction); shared target-speed curriculum |
 | Trap rule yields no real traps | still report paired outcomes. "The field rarely stalls under this rule" is itself the answer to Q2 |
 | Own SAC bug | 1-day SB3 gate |
 | TS-QP training too slow on CPU | pilot timed first; reduce steps, keep arms |
@@ -294,8 +320,9 @@ Aljalbout and Dinh have been read so far.
 ## 14. Deliverables (identical for every lab)
 
 - Public repo: env, controllers, tests, one-command reproduction of each figure.
-- 2–4 page report with two headline items: **the arm table** (efficiency, safety,
-  traps, robustness) and **the latency figure** (p99 vs DoF and vs rows, budget lines).
+- 2–4 page report with two headline items: **the arm table** (efficiency, safety;
+  traps and robustness if completed) and **the latency figure** (per-tick p99 on
+  rollouts; scaling vs DoF and vs rows, with budget lines).
 
 ## 15. Per-lab framing (only this section changes per application)
 
