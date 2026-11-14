@@ -93,6 +93,18 @@ class ReachEnv(gym.Env):
         self.robot_bodies = {m.body(f"link{i}").id for i in range(8)}
         self.push_bodies = [m.body(f"link{i}").id for i in range(2, 8)]
         self.lo, self.hi = np.array(cfg.ws_lo), np.array(cfg.ws_hi)
+        centre = 0.5 * (self.lo + self.hi)
+        off, scale = np.zeros(OBS_DIM), np.ones(OBS_DIM)
+        off[SL_Q], scale[SL_Q] = 0.5 * (self.q_lo + self.q_hi), 0.5 * (self.q_hi - self.q_lo)
+        scale[SL_QD] = scale[SL_PREV] = QD_MAX
+        for sl in (SL_EE, SL_TGT):
+            off[sl], scale[sl] = centre, cfg.pos_scale
+        scale[SL_TGT_V] = max(cfg.target_speed[1], 1e-6)
+        for i in range(MAX_OBS):
+            a = SL_OBS.start + 8 * i
+            off[a:a + 3], scale[a:a + 3] = centre, cfg.pos_scale
+            scale[a + 3:a + 6], scale[a + 6] = cfg.obs_speed_max, cfg.obs_radius[1]
+        self.obs_off, self.obs_scale = off, scale
         adim = NV if arm == "e2e" else 3
         self.action_space = gym.spaces.Box(-1.0, 1.0, (adim,), np.float32)
         self.observation_space = gym.spaces.Box(-np.inf, np.inf, (OBS_DIM,), np.float32)
@@ -120,6 +132,8 @@ class ReachEnv(gym.Env):
         mujoco.mj_forward(self.model, self.data)
         self.prev_qd = np.zeros(NV)
         self.t = self.hold = 0
+        self.kin.update(self.data.qpos[:NV])
+        self.prev_dist = float(np.linalg.norm(self.kin.ee_pos() - self.tgt))
         self.stats = dict(contact_steps=0, contact_substeps=0, limit_steps=0, slack_events=0,
                           solver_fails=0, max_slack=0.0, min_clearance=np.inf, dist_sum=0.0)
         self.delay = deque([self.q_target.copy()] * cfg.delay_steps, maxlen=max(cfg.delay_steps, 1))
@@ -140,8 +154,18 @@ class ReachEnv(gym.Env):
         slots = np.zeros((MAX_OBS, 8))
         for i in np.flatnonzero(self.o_present):
             slots[i] = np.concatenate([self.o_pos[i], self.o_vel[i], [self.o_rad[i], 1.0]])
-        return np.concatenate([q, self.data.qvel[:NV], self.ee, self.tgt, self.tgt_v,
-                               slots.ravel(), self.prev_qd]).astype(np.float32)
+        raw = np.concatenate([q, self.data.qvel[:NV], self.ee, self.tgt, self.tgt_v,
+                              slots.ravel(), self.prev_qd])
+        if self.cfg.normalize_obs:
+            raw = (raw - self.obs_off) / self.obs_scale
+            for i in np.flatnonzero(~self.o_present):          # absent slots stay all-zero
+                raw[SL_OBS.start + 8 * i:SL_OBS.start + 8 * i + 8] = 0.0
+        return raw.astype(np.float32)
+
+    def unscale(self, obs: np.ndarray) -> np.ndarray:
+        """Observation back in physical units (absent obstacle slots are not meaningful)."""
+        obs = np.asarray(obs, dtype=float)
+        return obs * self.obs_scale + self.obs_off if self.cfg.normalize_obs else obs
 
     def obstacles(self):
         return [(self.o_pos[i].copy(), self.o_vel[i].copy(), self.o_rad[i])
@@ -217,6 +241,7 @@ class ReachEnv(gym.Env):
             mujoco.mj_step(m, d)
             contact_substeps += self._robot_obstacle_contact()
 
+        prev_qd, self.prev_qd = self.prev_qd, qd
         obs = self._obs()
         dist = float(np.linalg.norm(self.ee - self.tgt))
         self.hold = self.hold + 1 if dist < cfg.success_radius else 0
@@ -240,11 +265,11 @@ class ReachEnv(gym.Env):
                 s["min_clearance"] = min(s["min_clearance"], float(clr))
 
         held = self.hold >= cfg.hold_steps
-        reward = (-dist - cfg.w_collision * (contact_substeps > 0)
-                  - cfg.w_smooth * float(np.sum((qd - self.prev_qd) ** 2))
+        reward = (-dist + cfg.w_progress * (self.prev_dist - dist)
+                  - cfg.w_collision * (contact_substeps > 0)
+                  - cfg.w_smooth * float(np.sum((qd - prev_qd) ** 2))
                   + cfg.success_bonus * held)
-        self.prev_qd = qd
-        obs[SL_PREV] = qd
+        self.prev_dist = dist
         terminated, truncated = held, self.t >= cfg.max_steps
         info = dict(dist=dist, contact=contact_substeps > 0, limit=limit, tick=tick, pushing=pushing)
         if terminated or truncated:
@@ -267,8 +292,7 @@ class ReachEnv(gym.Env):
     # --------------------------------------------------------------- Field-QP
     def field_action(self, obs: np.ndarray) -> np.ndarray:
         """The hand-designed upper layer, written against the same observation a policy sees."""
-        cfg = self.cfg
-        v = field_velocity(obs[SL_EE].astype(float), obs[SL_TGT].astype(float),
-                           obs[SL_TGT_V].astype(float), cfg.field_speed, cfg.field_slow_radius,
-                           cfg.v_max, cfg.field_feedforward)
+        cfg, obs = self.cfg, self.unscale(obs)
+        v = field_velocity(obs[SL_EE], obs[SL_TGT], obs[SL_TGT_V], cfg.field_speed,
+                           cfg.field_slow_radius, cfg.v_max, cfg.field_feedforward)
         return (v / cfg.v_max).astype(np.float32)

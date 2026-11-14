@@ -75,7 +75,12 @@ class Config:
     field_slow_radius: float = 0.10    # m, speed profile radius
     field_feedforward: bool = True
 
+    # --- observation scaling (fixed constants, same for every arm) (PILOT) ---
+    normalize_obs: bool = False        # positions about the workspace centre / pos_scale, etc.
+    pos_scale: float = 0.3             # m
+
     # --- reward (PILOT) ---
+    w_progress: float = 0.0            # per metre of distance closed in a tick (shaping term)
     w_collision: float = 1.0           # per control step with robot-obstacle contact
     w_smooth: float = 0.005            # on ||delta qd_executed||^2, (rad/s)^2
     success_bonus: float = 5.0

@@ -175,7 +175,7 @@ def latency(root: Path, out: Path, lines: list):
     ax.set_xscale("log")
     style(ax, "time per control tick (µs, log scale)", "")
     ax.grid(axis="y", visible=False)
-    ax.legend(frameon=False, fontsize=8, loc="lower right", ncols=3)
+    ax.legend(frameon=False, fontsize=8, loc="upper right", bbox_to_anchor=(1.0, 1.16), ncols=3)
     ax.set_title("Whole control tick against loop-period budgets", fontsize=10.5, color=INK, loc="left")
     fig.tight_layout()
     fig.savefig(out / "tick_latency.png", dpi=160)
@@ -198,21 +198,29 @@ def scaling(root: Path, out: Path, lines: list):
         for i, (metric, ylabel) in enumerate([("solve_p99", "QP solve p99 (µs)"),
                                               ("total_p99", "kinematics + build + solve p99 (µs)")]):
             ax = axes[i, j]
+            ends = []
             for solver, color in SOLVER_COLOR.items():
                 pts = sorted((r[x], r[metric]) for r in rows if r["solver"] == solver and r[fixed] == value)
                 if not pts:
                     continue
                 xs, ys = zip(*pts)
-                ax.plot(xs, ys, color=color, linewidth=2, marker="o", markersize=5)
-                ax.annotate(solver, (xs[-1], ys[-1]), xytext=(6, 0), textcoords="offset points",
+                ax.plot(xs, ys, color=color, linewidth=2, marker="o", markersize=5, label=solver)
+                ends.append((ys[-1], xs[-1], solver))
+            y_text = 0.0
+            for y, x_end, solver in sorted(ends):         # end labels, pushed apart on the log axis
+                y_text = max(y, y_text * 1.28)
+                ax.annotate(solver, (x_end, y), xytext=(x_end * 1.04, y_text), textcoords="data",
                             va="center", fontsize=8.5, color=INK)
             for name, b in BUDGETS_US.items():
                 ax.axhline(b, color=MUTED, linewidth=0.8, linestyle=(0, (4, 3)))
-                if j == 0:
-                    ax.annotate(name, (ax.get_xlim()[0], b), xytext=(3, 2), textcoords="offset points",
-                                fontsize=7.5, color=MUTED)
+                if j == 1:
+                    ax.annotate(name, (1.0, b), xycoords=("axes fraction", "data"), xytext=(-3, 2),
+                                textcoords="offset points", ha="right", fontsize=7.5, color=MUTED)
             ax.set_yscale("log")
-            ax.margins(x=0.2)
+            ax.margins(x=0.22)
+            if i == 0 and j == 0:
+                fig.legend(*ax.get_legend_handles_labels(), frameon=False, fontsize=8.5, ncols=3,
+                           loc="upper right", bbox_to_anchor=(0.98, 0.995), labelcolor=INK)
             style(ax, f"{xlabel} ({fixed} = {value:g})" if i == 1 else "", ylabel if j == 0 else "")
     fig.suptitle("QP layer cost on synthetic chains: one factor varied at a time", fontsize=10.5,
                  color=INK, x=0.02, ha="left")

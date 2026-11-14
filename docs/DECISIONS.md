@@ -22,8 +22,36 @@ provisional until the preregistration freezes them.
 | 12 | **The controller keeps its own kinematics state** and recomputes it from measured joint positions each tick. | Its cost belongs in the timed tick; the controller does not read simulator internals. | `control/kinematics.py` |
 | 13 | **Per-tick timing is recorded inside the lower layer** (kinematics, build, solve) and around the policy call, on the same tick. | The blueprint requires paired per-tick timings for any deadline statement. | `ReachEnv.lower_layer`, `scripts/rollout.py` |
 
+## 2026-11-14 — training pilots (seed 999, never a campaign seed)
+
+No arm learned under the first settings. Each pilot changed the setup for **all arms alike**;
+none is a result. Outputs are under `runs/pilot/` (not tracked), each with `meta.json`.
+
+| Pilot | Settings | Length | What it showed |
+|---|---|---|---|
+| p1 | 100 Hz policy, SB3 default entropy start (1.0), γ 0.99 | stopped at 25k steps | No arm approached the target (mean distance 0.24–0.45 m). Only 31 episodes fit in 25k steps. |
+| p2 | p1 + entropy start 0.1, TS-DLS only | stopped at 15k steps | No improvement. |
+| p3 | 25 Hz policy (command held 4 ticks), entropy start 0.1, γ 0.99, all arms | 25k decisions | Every arm plateaued 0.17–0.28 m from the target: "go to the workspace centre", target ignored. |
+| p4 | p3 + γ 0.96, TS-DLS only | stopped at 15k decisions | No change from p3. |
+| p5 | p4 + observation scaling / + progress term / both (TS-DLS), both (E2E) | 10k decisions | Both together: TS-DLS ended a median 4.7 cm from the target on obstacle-free scenes and began to hold it; either alone did less. |
+| p6 | p5 "both", all three arms | 60k decisions | Confirming run before the freeze. |
+
+| # | Decision | Why | Where |
+|---|---|---|---|
+| 14 | **Policy decides at 25 Hz; the lower layer still runs every 10 ms** (`policy_repeat = 4`). Deviates from the blueprint's single 100 Hz loop. | At 100 Hz one decision moves the hand at most 5 mm, and an 8 s episode is 800 decisions, so little is learned per update. The slower upper layer over a faster constraint layer is also the rate structure of the source papers. Field-QP's field is evaluated at the same 25 Hz. | `Config.policy_repeat`, `ReachEnv.step` |
+| 15 | **γ = 0.96 per decision.** | Keeps the 1 s horizon that γ 0.99 gave at 100 Hz (0.99⁴ ≈ 0.96). | `scripts/train.py` |
+| 16 | **Entropy coefficient starts at 0.1** (still auto-tuned). | SB3 starts at 1.0, an entropy bonus of about 2 per step against rewards of about 0.3. | `scripts/train.py` |
+| 17 | **Observations are scaled by fixed constants**: joint angles to their range, velocities to their limits, positions about the workspace centre divided by 0.3 m. Absent obstacle slots stay zero. | Unscaled, target and hand positions varied ten times less than joint angles and the policies ignored them. Scaling adds no information and is the same for every arm. | `Config.normalize_obs`, `ReachEnv._obs` |
+| 18 | **Reward gains a progress term**, `w_progress × (distance closed this tick)`, with `w_progress = 100` per metre. | With `-distance` alone the reward difference between a good and a bad action was small against the size of the value estimate. | `Config.w_progress` |
+| 19 | **Budgets are counted in control ticks** (10 ms of robot time), not policy decisions. | Stays comparable if the policy rate changes. | `analysis/report.py` |
+| 20 | **H4 (latency) is no longer preregistrable.** It is reported as a measurement. | Latency numbers were seen during development (the 2026-11-06 smoke and the 2026-11-14 field rollouts) before any seal. | — |
+
+Caveat on 14–18: they were chosen by looking at pilot learning curves, mostly of TS-DLS. They
+are frozen before the campaign and identical across arms, but they were not tuned per arm
+and E2E was not given a separate search.
+
 ## Open before preregistration
 
-- Freeze the PILOT values: `dls_lambda`, `e2e_scale`, `horizon`, `margin`, reward weights.
+- Freeze the PILOT values after p6: `policy_repeat`, `normalize_obs`, `w_progress`, γ, entropy start, `dls_lambda`, `e2e_scale`, `horizon`, `margin`, reward weights.
 - Decide the campaign budget (steps per run, seeds) from the measured throughput.
-- Trap scenes (tier 3): rule and witnesses are not implemented yet.
+- Trap scenes (tier 3): `scenes/traps_v1.json` is frozen (10 scenes, witnesses logged). No controller has been run on it.

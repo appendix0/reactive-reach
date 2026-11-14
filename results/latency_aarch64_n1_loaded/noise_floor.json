@@ -1,0 +1,103 @@
+{
+ "workload": "numpy.linalg.solve 8x8",
+ "samples": 200000,
+ "p50_us": 7.120892405509949,
+ "p99_us": 15.92002809047699,
+ "p999_us": 66.96241348982447,
+ "max_us": 4942.039027810097,
+ "over_100us": 157,
+ "over_1ms": 61,
+ "meta": {
+  "utc": "2026-11-14T12:17:13Z",
+  "git_sha": "14f9c210be3e5f8df4e0b8a59801146fe531d450",
+  "git_dirty": true,
+  "config_digest": "cb5eabf4aaef",
+  "config": {
+   "delay_steps": 0,
+   "dls_lambda": 0.01,
+   "e2e_scale": 1.0,
+   "episode_s": 8.0,
+   "field_feedforward": true,
+   "field_slow_radius": 0.1,
+   "field_speed": 0.3,
+   "hold_s": 0.5,
+   "horizon": 0.1,
+   "init_q_noise": 0.25,
+   "joint_margin": 0.05,
+   "limit_touch": 0.01,
+   "margin": 0.03,
+   "normalize_obs": false,
+   "obs_count_probs": [
+    0.3333333333333333,
+    0.3333333333333333,
+    0.3333333333333333
+   ],
+   "obs_move_prob": 0.5,
+   "obs_on_path_prob": 0.5,
+   "obs_radius": [
+    0.04,
+    0.08
+   ],
+   "obs_speed_max": 0.1,
+   "physics_dt": 0.002,
+   "policy_repeat": 1,
+   "pos_scale": 0.3,
+   "push_force": 0.0,
+   "push_s": 0.1,
+   "slack_tol": 0.0001,
+   "slack_w_lin": 100.0,
+   "slack_w_quad": 10000.0,
+   "solver": "daqp",
+   "spawn_clearance": 0.06,
+   "spheres_per_link": [
+    0,
+    3,
+    3,
+    2,
+    2,
+    3,
+    2,
+    2
+   ],
+   "substeps": 5,
+   "success_bonus": 5.0,
+   "success_radius": 0.02,
+   "target_speed": [
+    0.0,
+    0.15
+   ],
+   "target_speed_override": -1.0,
+   "v_max": 0.5,
+   "w_collision": 1.0,
+   "w_progress": 0.0,
+   "w_smooth": 0.005,
+   "ws_hi": [
+    0.6,
+    0.3,
+    0.65
+   ],
+   "ws_lo": [
+    0.3,
+    -0.3,
+    0.25
+   ]
+  },
+  "versions": {
+   "python": "3.12.3",
+   "mujoco": "3.17.0",
+   "numpy": "2.5.4",
+   "qpsolvers": "4.13.0",
+   "torch": "2.15.0+cu132",
+   "stable_baselines3": "2.9.2",
+   "gymnasium": "1.4.0"
+  },
+  "host": "daedalus",
+  "machine": "aarch64",
+  "cpu": "Neoverse-N1",
+  "argv": [
+   "bench/noise_floor.py",
+   "--out",
+   "runs/latency/aarch64_n1_loaded/noise_floor.json"
+  ]
+ }
+}

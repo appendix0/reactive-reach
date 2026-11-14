@@ -88,3 +88,31 @@ def test_sampled_scenes_start_collision_free():
         env.reset(options={"scene": scene})
         assert env._robot_obstacle_contact() == 0
         assert len(scene["obstacles"]) <= 2
+
+
+def test_normalised_observation_is_order_one_and_inverts():
+    cfg = Config(normalize_obs=True)
+    env, raw_env = ReachEnv("ts_qp", cfg), ReachEnv("ts_qp")
+    obs, _ = env.reset(seed=4)
+    raw, _ = raw_env.reset(seed=4)
+    present = np.repeat(raw[SL_OBS].reshape(-1, 8)[:, 7] > 0, 8)
+    keep = np.ones(OBS_DIM, bool)
+    keep[SL_OBS] = present
+    np.testing.assert_allclose(env.unscale(obs)[keep], raw[keep], atol=1e-5)
+    for _ in range(200):
+        obs, _, term, trunc, _ = env.step(env.field_action(obs))
+        assert np.abs(obs).max() < 4.0
+        if term or trunc:
+            break
+    assert term                                   # the field still reaches the target
+
+
+def test_progress_term_rewards_closing_distance():
+    env = ReachEnv("ts_qp", Config(w_progress=100.0, obs_count_probs=(1.0, 0.0, 0.0)))
+    base = ReachEnv("ts_qp", Config(obs_count_probs=(1.0, 0.0, 0.0)))
+    o1, _ = env.reset(seed=6)
+    o2, _ = base.reset(seed=6)
+    a = env.field_action(o1)
+    _, r1, *_ = env.step(a)
+    _, r2, *_ = base.step(a)
+    assert r1 > r2
