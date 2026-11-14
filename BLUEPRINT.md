@@ -30,8 +30,8 @@ The code now exists and departs from the plan below in these ways. Each is expla
 | Trap rule + witnesses in W2 | **done**: `scenes/traps_v1.json`, 10 scenes, no controller run on it | — |
 
 State: environment, constraint layer, field arm, 20 tests, training/evaluation/campaign
-scripts and the report generator are committed. Latency and scaling have a first result
-(`results/latency_aarch64_n1_loaded/`). **No comparison run exists.** Pilot runs (seed 999)
+scripts and the report generator are committed. Latency and scaling are measured
+(`results/latency_aarch64_n1_idle/` and `_loaded/`). **No comparison run exists.** Pilot runs (seed 999)
 were used only to make training work and are listed in the decision log.
 
 ---
@@ -228,8 +228,9 @@ speed 0.3 m/s, actuator delay 2 steps. Report success and tracking error.
 
 ## 8. Latency study (Q3)
 
-Runs without RL. First result: `results/latency_aarch64_n1_loaded/REPORT.md` (measured
-with three other cores busy; an idle-host rerun is still to do). Three timing classes,
+Runs without RL. Results: `results/latency_aarch64_n1_idle/REPORT.md` (idle host) and
+`results/latency_aarch64_n1_loaded/REPORT.md` (measured
+with three other cores busy training). Three timing classes,
 kept separate:
 
 1. **Field-QP controller step** (no network): obs → QP build → solve.

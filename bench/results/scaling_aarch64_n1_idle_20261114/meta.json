@@ -1,0 +1,109 @@
+{
+ "utc": "2026-11-14T13:16:57Z",
+ "git_sha": "348a9f87c19283432cfa4aafafbaa44b026b18af",
+ "git_dirty": true,
+ "config_digest": "b053159fb88a",
+ "config": {
+  "delay_steps": 0,
+  "dls_lambda": 0.01,
+  "e2e_scale": 0.3,
+  "episode_s": 8.0,
+  "field_feedforward": true,
+  "field_slow_radius": 0.1,
+  "field_speed": 0.3,
+  "hold_s": 0.5,
+  "horizon": 0.1,
+  "init_q_noise": 0.25,
+  "joint_margin": 0.05,
+  "limit_touch": 0.01,
+  "margin": 0.03,
+  "normalize_obs": true,
+  "obs_count_probs": [
+   0.3333333333333333,
+   0.3333333333333333,
+   0.3333333333333333
+  ],
+  "obs_move_prob": 0.5,
+  "obs_on_path_prob": 0.5,
+  "obs_radius": [
+   0.04,
+   0.08
+  ],
+  "obs_speed_max": 0.1,
+  "physics_dt": 0.002,
+  "policy_repeat": 4,
+  "pos_scale": 0.3,
+  "push_force": 0.0,
+  "push_s": 0.1,
+  "slack_tol": 0.0001,
+  "slack_w_lin": 100.0,
+  "slack_w_quad": 10000.0,
+  "solver": "daqp",
+  "spawn_clearance": 0.06,
+  "spheres_per_link": [
+   0,
+   3,
+   3,
+   2,
+   2,
+   3,
+   2,
+   2
+  ],
+  "substeps": 5,
+  "success_bonus": 5.0,
+  "success_radius": 0.02,
+  "target_speed": [
+   0.0,
+   0.15
+  ],
+  "target_speed_override": -1.0,
+  "v_max": 0.5,
+  "w_collision": 1.0,
+  "w_progress": 100.0,
+  "w_smooth": 0.005,
+  "ws_hi": [
+   0.6,
+   0.3,
+   0.65
+  ],
+  "ws_lo": [
+   0.3,
+   -0.3,
+   0.25
+  ]
+ },
+ "versions": {
+  "python": "3.12.3",
+  "mujoco": "3.17.0",
+  "numpy": "2.5.4",
+  "qpsolvers": "4.13.0",
+  "torch": "2.15.0+cu132",
+  "stable_baselines3": "2.9.2",
+  "gymnasium": "1.4.0"
+ },
+ "host": "daedalus",
+ "machine": "aarch64",
+ "cpu": "Neoverse-N1",
+ "argv": [
+  "bench/chains.py",
+  "--out",
+  "bench/results/scaling_aarch64_n1_idle_20261114"
+ ],
+ "sweep": {
+  "dofs": [
+   7,
+   14,
+   28
+  ],
+  "rows": [
+   10,
+   50,
+   150,
+   300
+  ],
+  "grid": false,
+  "fixed_rows": 50,
+  "fixed_dof": 7
+ }
+}
