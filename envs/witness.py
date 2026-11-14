@@ -6,6 +6,8 @@ with direct joint-velocity commands. A scene has a witness only if that replay
 reaches the target, holds it, and never touches an obstacle, inside the episode limit.
 None of this uses the field, the QP or a learned policy.
 """
+from dataclasses import replace
+
 import numpy as np
 
 from control.dls import dls
@@ -100,7 +102,7 @@ class Planner:
 
 def replay(scene, path, cfg: Config, speed_fraction=0.5):
     """Drive the path through the simulator with joint-velocity commands; return episode stats."""
-    env = ReachEnv("e2e", cfg)
+    env = ReachEnv("e2e", replace(cfg, policy_repeat=1))
     env.reset(seed=0, options={"scene": scene})
     step_max = speed_fraction * QD_MAX * cfg.ctrl_dt
     waypoints = []

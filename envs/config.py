@@ -37,7 +37,8 @@ MAX_OBS = 2          # obstacle slots, fixed for policy and QP alike
 class Config:
     # --- timing (BLUEPRINT 5) ---
     physics_dt: float = 0.002          # 500 Hz
-    substeps: int = 5                  # control at 100 Hz
+    substeps: int = 5                  # control (lower layer) at 100 Hz
+    policy_repeat: int = 1             # control ticks per policy decision (PILOT)
     episode_s: float = 8.0
 
     # --- task ---

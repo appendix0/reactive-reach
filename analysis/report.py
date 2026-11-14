@@ -61,6 +61,7 @@ def learning(campaign: Path, out: Path, lines: list):
     if not curves:
         return
     fig, ax = plt.subplots(figsize=(7.2, 4.2), facecolor=SURFACE)
+    ends = []
     lines += ["## Learning efficiency", "",
               f"Deterministic policy on the held-out evaluation scenes. Steps to {THRESHOLD:.0%} success "
               "is the first evaluation at or above the threshold; a seed that never reaches it is "
@@ -77,12 +78,17 @@ def learning(campaign: Path, out: Path, lines: list):
         common = min(len(r) for r in seeds.values())
         t = np.array([r["t"] for r in next(iter(seeds.values()))[:common]])
         mean = np.mean([[r["success"] for r in rows[:common]] for rows in seeds.values()], axis=0)
-        ax.plot(t, mean, color=COLOR[arm], linewidth=2)
-        ax.annotate(f"{LABEL[arm]} (n={len(seeds)})", (t[-1], mean[-1]), xytext=(6, 0),
-                    textcoords="offset points", va="center", fontsize=9, color=INK)
+        ax.plot(t, mean, color=COLOR[arm], linewidth=2, label=f"{LABEL[arm]} (n={len(seeds)})")
+        ends.append((mean[-1], t[-1], LABEL[arm]))
+    y_text = -1.0
+    for y, x, name in sorted(ends):                 # end labels, pushed apart where curves meet
+        y_text = max(y, y_text + 0.07)
+        ax.annotate(name, (x, y), xytext=(x * 1.02, y_text), textcoords="data", va="center",
+                    fontsize=9, color=INK)
+    ax.legend(frameon=False, fontsize=8.5, loc="upper left", labelcolor=INK)
     ax.axhline(THRESHOLD, color=MUTED, linewidth=0.8, linestyle=(0, (4, 3)))
-    ax.set_ylim(-0.02, 1.02)
-    ax.margins(x=0.18)
+    ax.set_ylim(-0.03, 1.05)
+    ax.margins(x=0.14)
     style(ax, "environment steps", "success rate (held-out scenes)")
     ax.set_title("Success during training: mean (bold) and individual seeds (thin)", fontsize=10.5,
                  color=INK, loc="left")

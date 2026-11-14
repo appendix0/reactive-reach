@@ -74,9 +74,10 @@ def main():
                 t_policy = time.perf_counter() - t0
                 obs, _, term, trunc, info = env.step(action)
                 done = term or trunc
-                ticks["t_policy"].append(t_policy)
-                for k in TICK_KEYS[1:]:
-                    ticks[k].append(info["tick"][k])
+                for j, tick in enumerate(info["ticks"]):          # the policy runs on the first tick
+                    ticks["t_policy"].append(t_policy if j == 0 else 0.0)
+                    for k in TICK_KEYS[1:]:
+                        ticks[k].append(tick[k])
             ep = dict(info["episode_stats"], episode=i, seed=args.seed0 + i)
             episodes.append(ep)
             f.write(json.dumps(ep, default=float) + "\n")

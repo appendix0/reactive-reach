@@ -87,6 +87,7 @@ def main():
     ap.add_argument("--eval-every", type=int, default=10_000)
     ap.add_argument("--eval-episodes", type=int, default=30)
     ap.add_argument("--learning-starts", type=int, default=SAC_KWARGS["learning_starts"])
+    ap.add_argument("--ent-coef", default=SAC_KWARGS["ent_coef"], help="pilot use only")
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     args = ap.parse_args()
 
@@ -94,7 +95,7 @@ def main():
     cfg = config_from_overrides(args.set)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    kwargs = dict(SAC_KWARGS, learning_starts=args.learning_starts)
+    kwargs = dict(SAC_KWARGS, learning_starts=args.learning_starts, ent_coef=args.ent_coef)
     write_json(out / "meta.json", provenance(cfg, arm=args.arm, seed=args.seed, steps=args.steps,
                                              sac=kwargs, eval_seed0=EVAL_SEED0,
                                              eval_episodes=args.eval_episodes, algo="SB3 SAC"))

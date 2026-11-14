@@ -181,6 +181,19 @@ class ReachEnv(gym.Env):
         return p, v
 
     def step(self, action):
+        """One policy step: the command is held for cfg.policy_repeat control ticks while the
+        lower layer re-solves every tick."""
+        total, ticks = 0.0, []
+        for _ in range(self.cfg.policy_repeat):
+            obs, reward, terminated, truncated, info = self._tick(action)
+            total += reward
+            ticks.append(info["tick"])
+            if terminated or truncated:
+                break
+        info["ticks"] = ticks
+        return obs, total, terminated, truncated, info
+
+    def _tick(self, action):
         cfg, m, d = self.cfg, self.model, self.data
         qd, tick = self.lower_layer(action)
         self.q_target = np.clip(self.q_target + qd * cfg.ctrl_dt, self.q_lo, self.q_hi)
