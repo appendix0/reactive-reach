@@ -46,7 +46,7 @@ def main():
     ap.add_argument("--episodes", type=int, default=100)
     ap.add_argument("--seed0", type=int, default=100000, help="evaluation seeds start here")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--scenes", help="JSON file of frozen scenes (overrides seeds)")
+    ap.add_argument("--scenes", help="frozen scene file from scripts/make_traps.py (overrides seeds)")
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     args = ap.parse_args()
 
@@ -56,7 +56,7 @@ def main():
     env = ReachEnv(args.arm, cfg)
     env.action_space.seed(args.seed0)
     act = make_policy(args.policy, env)
-    scenes = json.loads(Path(args.scenes).read_text()) if args.scenes else None
+    scenes = json.loads(Path(args.scenes).read_text())["scenes"] if args.scenes else None
     n = len(scenes) if scenes else args.episodes
 
     ticks = {k: [] for k in TICK_KEYS}

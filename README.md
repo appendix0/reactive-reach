@@ -1,0 +1,60 @@
+# Structure vs End-to-End in Reactive Control
+
+**Status (2026-11-14): implementation in progress. No comparison result exists yet.**
+
+One controlled MuJoCo experiment asking what a constraint layer between a learned
+policy and a robot's joints buys (learning speed, safety) and what it costs (CPU time
+per control tick). A 7-DoF Franka Panda follows a moving target to within 2 cm while
+avoiding up to two spheres, some of them moving.
+
+| Arm | Upper layer | Lower layer | Learns |
+|---|---|---|---|
+| E2E | SAC, 7-D joint velocity | clip | yes |
+| TS-DLS | SAC, 3-D end-effector velocity | damped least squares | yes |
+| TS-QP | SAC, 3-D end-effector velocity | joint-space QP (limits, collisions) | yes |
+| Field-QP | hand-designed field | the same QP | no |
+
+All arms share the observation, the reward, the scenes and the PD low level.
+The plan, hypotheses and cut order are in [BLUEPRINT.md](BLUEPRINT.md); choices made
+while building are in [docs/DECISIONS.md](docs/DECISIONS.md).
+
+## Layout
+
+```
+envs/config.py       every constant, one place (PILOT values are provisional)
+envs/model.py        Menagerie Panda + mocap obstacles + target marker
+envs/reach_env.py    gymnasium env, scene sampler, three lower layers, counters
+control/kinematics.py  controller-side FK, Jacobians, sphere collision model
+control/qp.py        the constraint layer        control/dls.py   TS-DLS mapping
+control/field.py     Field-QP's velocity field
+scripts/train.py     SAC training, one run       scripts/rollout.py  evaluation + per-tick timing
+bench/chains.py      QP cost vs DoF and vs rows  bench/qp_latency_smoke.py  first smoke (2026-11-06)
+analysis/report.py   tables and figures from run directories
+tests/               controller and environment checks
+runs/                run outputs (not tracked); each has meta.json with commit, config, versions, host
+```
+
+## Setup
+
+```sh
+python3 -m venv .venv && . .venv/bin/activate
+pip install mujoco qpsolvers[daqp,osqp,quadprog,proxqp] gymnasium stable-baselines3 scipy matplotlib pytest
+git clone --depth 1 --filter=blob:none --sparse https://github.com/google-deepmind/mujoco_menagerie third_party/menagerie
+git -C third_party/menagerie sparse-checkout set franka_emika_panda
+python -m pytest -q
+```
+
+## Use
+
+```sh
+# hand-designed field through the QP, 300 seeded scenes, with per-tick timing
+python scripts/rollout.py --arm ts_qp --policy field --episodes 300 --out runs/eval/field_qp
+# one training run
+python scripts/train.py --arm ts_qp --seed 0 --steps 200000 --out runs/campaign/ts_qp/s0
+# QP cost against DoF and collision rows (pin a core for timing)
+taskset -c 3 python bench/chains.py --out bench/results/scaling_$(hostname)_$(date +%Y%m%d)
+# tables and figures
+python analysis/report.py --campaign runs/campaign --out results/campaign
+```
+
+Evaluation scene `i` is drawn from seed `100000 + i` and is the same for every arm.

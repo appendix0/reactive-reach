@@ -17,7 +17,6 @@ from dataclasses import dataclass
 import numpy as np
 import qpsolvers
 
-from .kinematics import NV, Kinematics
 
 
 @dataclass
@@ -32,7 +31,7 @@ class QPResult:
 
 
 class QPLayer:
-    def __init__(self, kin: Kinematics, q_lo, q_hi, qd_max, lam, horizon, margin,
+    def __init__(self, kin, q_lo, q_hi, qd_max, lam, horizon, margin,
                  joint_margin, slack_w_quad, slack_w_lin, solver="daqp",
                  use_obstacle_velocity=True):
         self.kin = kin
@@ -44,6 +43,7 @@ class QPLayer:
 
     def build(self, q, jac, v, obstacles):
         """obstacles: iterable of (centre, velocity, radius). kin.update(q) must be current."""
+        NV = jac.shape[1]
         n = NV + 1
         P = np.zeros((n, n))
         P[:NV, :NV] = 2.0 * (jac.T @ jac + self.lam * np.eye(NV))
@@ -84,6 +84,7 @@ class QPLayer:
         x = qpsolvers.solve_qp(P, c, G, h, lb=lb, ub=ub, solver=self.solver)
         t2 = time.perf_counter()
         rows = 0 if G is None else len(h)
+        NV = jac.shape[1]
         if x is None:
             return QPResult(np.zeros(NV), 0.0, True, rows, t1 - t0, t2 - t1, min_dist)
         return QPResult(x[:NV], float(max(x[NV], 0.0)), False, rows, t1 - t0, t2 - t1, min_dist)

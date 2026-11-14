@@ -1,0 +1,29 @@
+# Decision log
+
+Choices made while implementing BLUEPRINT.md v0.6 that the blueprint left open, and
+every deviation from it. Newest last. Values marked PILOT in `envs/config.py` are
+provisional until the preregistration freezes them.
+
+## 2026-11-14 — implementation kick-off
+
+| # | Decision | Why | Where |
+|---|---|---|---|
+| 1 | **Robot-obstacle contact does not end the episode.** It costs `w_collision` per control step in contact and voids success. | With a `-distance` reward, ending the episode on contact would *reward* crashing (it stops the negative reward). Counting contacts per episode also needs episodes that continue. | `envs/reach_env.py` |
+| 2 | **Holding the target for 0.5 s ends the episode** (terminated, with a bonus). `success` = held and zero contact substeps in the episode. | Keeps the task Markov; "time to success" is the episode length. | `envs/reach_env.py` |
+| 3 | **Joint limits are enforced by the simulator**, so a "violation" cannot occur. The logged event is a joint within 0.01 rad of its limit (`limit_steps`). | Menagerie joints are range-limited and the position target is clipped to the range. | `Config.limit_touch` |
+| 4 | **Joint and velocity limits are box bounds on q̇**, not rows: `max(-q̇max, (q_min+δ-q)/H) ≤ q̇ ≤ min(q̇max, (q_max-δ-q)/H)`. | Same constraint as the blueprint's rows, fewer rows for the solver. | `control/qp.py` |
+| 5 | **One shared slack variable** for all collision rows, penalised `1e4·s² + 1e2·s`; `s > 1e-4 m` is a logged slack event. | Always feasible with one extra variable instead of one per row. | `control/qp.py` |
+| 6 | **Collision spheres are fitted to the convex hulls** of the Menagerie collision meshes (17 spheres, links 1–7; k-means over hull surface samples). | MuJoCo collides with mesh convex hulls. A first fit to mesh vertices under-covered them by up to 24 mm; the hull fit is within 2.1 mm over 6000 random poses. A test guards this. | `control/kinematics.py`, `tests/test_control.py` |
+| 7 | **Link 0 (the fixed base) has no spheres.** Obstacles are sampled away from it. | The QP cannot move the base, so rows for it only add slack. | `Config.spheres_per_link` |
+| 8 | **Obstacles are placed on the EE–target path with probability 0.5**, otherwise uniformly in the workspace box. | Uniform placement rarely puts an obstacle between the arm and the target. | `sample_scene` |
+| 9 | **Stable-Baselines3 SAC is the learner for now.** | Roy's CS285 SAC is not on this machine. The blueprint's rule applies: the own implementation is gated against SB3 before it is used; until then SB3 runs every arm. | `scripts/train.py` |
+| 10 | **Actor forward pass is called directly** (PyTorch, CPU, one thread) for evaluation and for the "policy" latency component. | Times the network, not a library wrapper. | `scripts/rollout.py` |
+| 11 | **Training runs use one core each** (`torch.set_num_threads(1)`, `taskset`). | Three runs fit the 4-core host side by side; measured 37 steps/s per run for every arm. | `scripts/train.py` |
+| 12 | **The controller keeps its own kinematics state** and recomputes it from measured joint positions each tick. | Its cost belongs in the timed tick; the controller does not read simulator internals. | `control/kinematics.py` |
+| 13 | **Per-tick timing is recorded inside the lower layer** (kinematics, build, solve) and around the policy call, on the same tick. | The blueprint requires paired per-tick timings for any deadline statement. | `ReachEnv.lower_layer`, `scripts/rollout.py` |
+
+## Open before preregistration
+
+- Freeze the PILOT values: `dls_lambda`, `e2e_scale`, `horizon`, `margin`, reward weights.
+- Decide the campaign budget (steps per run, seeds) from the measured throughput.
+- Trap scenes (tier 3): rule and witnesses are not implemented yet.
