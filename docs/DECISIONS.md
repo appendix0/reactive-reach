@@ -34,7 +34,8 @@ none is a result. Outputs are under `runs/pilot/` (not tracked), each with `meta
 | p3 | 25 Hz policy (command held 4 ticks), entropy start 0.1, γ 0.99, all arms | 25k decisions | Every arm plateaued 0.17–0.28 m from the target: "go to the workspace centre", target ignored. |
 | p4 | p3 + γ 0.96, TS-DLS only | stopped at 15k decisions | No change from p3. |
 | p5 | p4 + observation scaling / + progress term / both (TS-DLS), both (E2E) | 10k decisions | Both together: TS-DLS ended a median 4.7 cm from the target on obstacle-free scenes and began to hold it; either alone did less. |
-| p6 | p5 "both", all three arms | 60k decisions | Confirming run before the freeze. |
+| p6 | p5 "both", all three arms | 60k decisions | Arms separate: TS-QP 50–70 % success in the last third with no contact; TS-DLS 5–15 % with contact in 20–45 % of episodes; E2E 0 %, about 0.17 m from the target, 300+ ticks per episode against a joint limit. |
+| p7 | p6 settings, E2E only, action scale 0.3 and 0.5 of joint speed limits | 30k decisions | Distance to target unchanged by scale (0.17–0.18 m at 30k for 0.3, 0.5 and 1.0). Ticks against a joint limit per episode: 44, 165, 299. |
 
 | # | Decision | Why | Where |
 |---|---|---|---|
@@ -44,6 +45,7 @@ none is a result. Outputs are under `runs/pilot/` (not tracked), each with `meta
 | 17 | **Observations are scaled by fixed constants**: joint angles to their range, velocities to their limits, positions about the workspace centre divided by 0.3 m. Absent obstacle slots stay zero. | Unscaled, target and hand positions varied ten times less than joint angles and the policies ignored them. Scaling adds no information and is the same for every arm. | `Config.normalize_obs`, `ReachEnv._obs` |
 | 18 | **Reward gains a progress term**, `w_progress × (distance closed this tick)`, with `w_progress = 100` per metre. | With `-distance` alone the reward difference between a good and a bad action was small against the size of the value estimate. | `Config.w_progress` |
 | 19 | **Budgets are counted in control ticks** (10 ms of robot time), not policy decisions. | Stays comparable if the policy rate changes. | `analysis/report.py` |
+| 21 | **E2E commands 30 % of the joint speed limits at full action** (`e2e_scale = 0.3`). | The pilot gave E2E the same distance at every scale and far less joint-limit contact at 0.3; 0.3 also gives about the same top hand speed as the task-space arms' 0.5 m/s cap. Chosen as the setting kindest to the baseline. | `Config.e2e_scale` |
 | 20 | **H4 (latency) is no longer preregistrable.** It is reported as a measurement. | Latency numbers were seen during development (the 2026-11-06 smoke and the 2026-11-14 field rollouts) before any seal. | — |
 
 Caveat on 14–18: they were chosen by looking at pilot learning curves, mostly of TS-DLS. They
@@ -52,6 +54,6 @@ and E2E was not given a separate search.
 
 ## Open before preregistration
 
-- Freeze the PILOT values after p6: `policy_repeat`, `normalize_obs`, `w_progress`, γ, entropy start, `dls_lambda`, `e2e_scale`, `horizon`, `margin`, reward weights.
-- Decide the campaign budget (steps per run, seeds) from the measured throughput.
+- Frozen as code defaults at this commit: `policy_repeat` 4, `normalize_obs`, `w_progress` 100, γ 0.96, entropy start 0.1, `e2e_scale` 0.3, `dls_lambda` 0.01, `horizon` 0.1 s, `margin` 0.03 m, `w_collision` 1, `w_smooth` 0.005, bonus 5. The preregistration should cite the commit and `Config().digest()`.
+- Campaign budget proposed, not sealed: 100k decisions (400k control ticks) per run, seeds 0, 1, 2, about 56 min per run at 30 decisions/s.
 - Trap scenes (tier 3): `scenes/traps_v1.json` is frozen (10 scenes, witnesses logged). No controller has been run on it.

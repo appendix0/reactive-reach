@@ -58,7 +58,7 @@ class Config:
     # --- lower layers (shared by TS-DLS, TS-QP, Field-QP) ---
     v_max: float = 0.5                 # m/s, task-space command scale
     dls_lambda: float = 1e-2           # shared by DLS and the QP (PILOT)
-    e2e_scale: float = 1.0             # E2E action -> fraction of PANDA_QD_MAX (PILOT)
+    e2e_scale: float = 0.3             # E2E action -> fraction of PANDA_QD_MAX (pilot p7)
 
     # --- QP constraint layer ---
     horizon: float = 0.10              # H (s) in the linearised rows (PILOT)
