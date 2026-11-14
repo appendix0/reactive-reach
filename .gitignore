@@ -2,3 +2,6 @@
 third_party/
 runs/
 __pycache__/
+.claude/
+.pytest_cache/
+results/campaign_smoke/

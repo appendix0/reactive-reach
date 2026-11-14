@@ -56,6 +56,9 @@ def learning(campaign: Path, out: Path, lines: list):
         for d in sorted((campaign / arm).glob("s*")):
             if (d / "eval.jsonl").exists():
                 rows = jsonl(d / "eval.jsonl")
+                repeat = json.loads((d / "meta.json").read_text())["config"].get("policy_repeat", 1)
+                for r in rows:                      # budget is counted in 10 ms control ticks
+                    r["t"] *= repeat
                 if rows:
                     curves.setdefault(arm, {})[d.name] = rows
     if not curves:
@@ -63,10 +66,10 @@ def learning(campaign: Path, out: Path, lines: list):
     fig, ax = plt.subplots(figsize=(7.2, 4.2), facecolor=SURFACE)
     ends = []
     lines += ["## Learning efficiency", "",
-              f"Deterministic policy on the held-out evaluation scenes. Steps to {THRESHOLD:.0%} success "
+              f"Deterministic policy on the held-out evaluation scenes. Budgets are counted in control ticks (10 ms of robot time). Ticks to {THRESHOLD:.0%} success "
               "is the first evaluation at or above the threshold; a seed that never reaches it is "
               "censored at its budget.", "",
-              "| Arm | Seed | Budget (steps) | Steps to 80% | Final success | Source |", "|---|---|---|---|---|---|"]
+              "| Arm | Seed | Budget (control ticks) | Ticks to 80% | Final success | Source |", "|---|---|---|---|---|---|"]
     for arm, seeds in curves.items():
         for name, rows in seeds.items():
             t = np.array([r["t"] for r in rows])
@@ -89,7 +92,7 @@ def learning(campaign: Path, out: Path, lines: list):
     ax.axhline(THRESHOLD, color=MUTED, linewidth=0.8, linestyle=(0, (4, 3)))
     ax.set_ylim(-0.03, 1.05)
     ax.margins(x=0.14)
-    style(ax, "environment steps", "success rate (held-out scenes)")
+    style(ax, "control ticks of experience (10 ms each)", "success rate (held-out scenes)")
     ax.set_title("Success during training: mean (bold) and individual seeds (thin)", fontsize=10.5,
                  color=INK, loc="left")
     fig.tight_layout()
