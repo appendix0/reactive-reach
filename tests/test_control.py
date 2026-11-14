@@ -133,7 +133,7 @@ def test_sphere_model_is_conservative_against_simulator_geometry(env):
     mesh_geoms = [g for g in range(m.ngeom) if m.geom_contype[g] and m.geom_bodyid[g] in env.robot_bodies
                   and m.body(m.geom_bodyid[g]).name != "link0"]
     og = env.obs_geom[0]
-    for _ in range(300):
+    for _ in range(2000):
         q = random_q(env, rng)
         centre, radius = rng.uniform([0.15, -0.5, 0.05], [0.8, 0.5, 0.9]), rng.uniform(0.04, 0.08)
         data.qpos[:NV] = q
@@ -145,7 +145,7 @@ def test_sphere_model_is_conservative_against_simulator_geometry(env):
         model = (np.linalg.norm(env.kin.sphere_points() - centre, axis=1) - env.kin.sphere_radius - radius).min()
         if mesh < 0.5:
             worst = min(worst, mesh - model)
-    assert worst > -0.005, f"sphere model under-covers the meshes by {-worst * 1000:.1f} mm"
+    assert worst > -0.003, f"sphere model under-covers the meshes by {-worst * 1000:.1f} mm"
 
 
 def test_field_profile():

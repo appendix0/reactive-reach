@@ -5,6 +5,7 @@ joint positions, so its cost is part of every timed control tick.
 """
 import mujoco
 import numpy as np
+from scipy.spatial import ConvexHull
 
 NV = 7
 LINKS = [f"link{i}" for i in range(8)]
@@ -26,18 +27,36 @@ def _collision_vertices(model: mujoco.MjModel, body_id: int) -> np.ndarray:
     return np.vstack(out) if out else np.zeros((0, 3))
 
 
+def _hull_samples(verts: np.ndarray, spacing: float = 0.012) -> np.ndarray:
+    """Points covering the convex hull surface. MuJoCo collides with a mesh's convex
+    hull, so spheres must cover the hull faces, not only the mesh vertices."""
+    hull = ConvexHull(verts)
+    out = [verts[hull.vertices]]
+    for tri in verts[hull.simplices]:
+        a, b, c = tri
+        n = int(np.ceil(max(np.linalg.norm(b - a), np.linalg.norm(c - a), np.linalg.norm(c - b)) / spacing))
+        if n < 2:
+            continue
+        i, j = np.meshgrid(np.arange(n + 1), np.arange(n + 1), indexing="ij")
+        keep = i + j <= n
+        u, v = i[keep] / n, j[keep] / n
+        out.append(a + u[:, None] * (b - a) + v[:, None] * (c - a))
+    return np.vstack(out)
+
+
 def _fit_spheres(verts: np.ndarray, k: int, iters: int = 25):
-    """Deterministic k-means over mesh vertices; each sphere covers its cluster."""
-    centers = [verts[np.argmax(np.linalg.norm(verts - verts.mean(0), axis=1))]]
+    """Deterministic k-means over hull surface samples; each sphere covers its cluster."""
+    pts = _hull_samples(verts)
+    centers = [pts[np.argmax(np.linalg.norm(pts - pts.mean(0), axis=1))]]
     while len(centers) < k:                       # farthest-point initialisation
-        dist = np.min([np.linalg.norm(verts - c, axis=1) for c in centers], axis=0)
-        centers.append(verts[np.argmax(dist)])
+        dist = np.min([np.linalg.norm(pts - c, axis=1) for c in centers], axis=0)
+        centers.append(pts[np.argmax(dist)])
     centers = np.array(centers)
     for _ in range(iters):
-        lab = np.argmin(np.linalg.norm(verts[:, None] - centers[None], axis=2), axis=1)
-        centers = np.array([verts[lab == j].mean(0) for j in range(k)])
-    lab = np.argmin(np.linalg.norm(verts[:, None] - centers[None], axis=2), axis=1)
-    radii = np.array([np.linalg.norm(verts[lab == j] - centers[j], axis=1).max() for j in range(k)])
+        lab = np.argmin(np.linalg.norm(pts[:, None] - centers[None], axis=2), axis=1)
+        centers = np.array([pts[lab == j].mean(0) for j in range(k)])
+    lab = np.argmin(np.linalg.norm(pts[:, None] - centers[None], axis=2), axis=1)
+    radii = np.array([np.linalg.norm(pts[lab == j] - centers[j], axis=1).max() for j in range(k)])
     return centers, radii
 
 
