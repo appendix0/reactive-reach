@@ -1,6 +1,8 @@
 """Train one SAC policy on one arm. Same hyper-parameters, network and budget for every arm.
 
-    python scripts/train.py --arm ts_qp --seed 0 --steps 200000 --out runs/campaign/ts_qp/s0
+    python scripts/train.py --arm ts_qp --seed 0 --steps 100000 --out runs/campaign/ts_qp/s0
+
+--steps counts policy decisions; one decision is Config.policy_repeat control ticks.
 
 Writes into --out: meta.json (provenance), train_episodes.jsonl (every training episode),
 eval.jsonl (deterministic policy on fixed held-out scenes), model.zip, done.json.
@@ -20,8 +22,9 @@ from stable_baselines3.common.callbacks import BaseCallback
 from common import config_from_overrides, provenance, write_json
 from envs.reach_env import ReachEnv
 
-SAC_KWARGS = dict(learning_rate=3e-4, buffer_size=300_000, learning_starts=5_000, batch_size=256,
-                  tau=0.005, gamma=0.99, train_freq=1, gradient_steps=1, ent_coef="auto",
+# gamma is per policy decision (25 Hz): 0.96 keeps a ~1 s horizon. See docs/DECISIONS.md 14-16.
+SAC_KWARGS = dict(learning_rate=3e-4, buffer_size=300_000, learning_starts=2_000, batch_size=256,
+                  tau=0.005, gamma=0.96, train_freq=1, gradient_steps=1, ent_coef="auto_0.1",
                   policy_kwargs=dict(net_arch=[256, 256]))
 EVAL_SEED0 = 50_000          # held-out scenes used for the learning curve
 
@@ -82,9 +85,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--arm", required=True, choices=["e2e", "ts_dls", "ts_qp"])
     ap.add_argument("--seed", type=int, required=True)
-    ap.add_argument("--steps", type=int, default=200_000)
+    ap.add_argument("--steps", type=int, default=100_000, help="policy decisions")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--eval-every", type=int, default=10_000)
+    ap.add_argument("--eval-every", type=int, default=5_000)
     ap.add_argument("--eval-episodes", type=int, default=30)
     ap.add_argument("--learning-starts", type=int, default=SAC_KWARGS["learning_starts"])
     ap.add_argument("--ent-coef", default=SAC_KWARGS["ent_coef"], help="pilot use only")

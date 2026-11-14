@@ -1,6 +1,6 @@
 # Structure vs End-to-End in Reactive Control
 
-**Status (2026-11-14): implementation in progress. No comparison result exists yet.**
+**Status (2026-11-14): code, tests and a first latency result exist. No comparison between arms has been run yet.**
 
 One controlled MuJoCo experiment asking what a constraint layer between a learned
 policy and a robot's joints buys (learning speed, safety) and what it costs (CPU time
@@ -50,7 +50,7 @@ python -m pytest -q
 # hand-designed field through the QP, 300 seeded scenes, with per-tick timing
 python scripts/rollout.py --arm ts_qp --policy field --episodes 300 --out runs/eval/field_qp
 # one training run
-python scripts/train.py --arm ts_qp --seed 0 --steps 200000 --out runs/campaign/ts_qp/s0
+python scripts/train.py --arm ts_qp --seed 0 --steps 100000 --out runs/campaign/ts_qp/s0   # 100k decisions
 # QP cost against DoF and collision rows (pin a core for timing)
 taskset -c 3 python bench/chains.py --out bench/results/scaling_$(hostname)_$(date +%Y%m%d)
 # tables and figures

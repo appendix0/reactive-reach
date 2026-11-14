@@ -1,6 +1,6 @@
 # Structure vs End-to-End in Reactive Control — Project Blueprint
 
-v0.6, 2026-11-13. W1 began 2026-11-12. Repo: `reactive-reach`.
+v0.7, 2026-11-14. W1 began 2026-11-12. Repo: `reactive-reach`.
 **Hard limit: 3 weeks. A focused study, not a paper.**
 Audience: RL, robot-learning and control labs. The first application is RoPhi Lab
 (Yonsei AI). Lab-specific framing lives only in §15.
@@ -8,8 +8,31 @@ Status: Codex reviewed v0.1–v0.3 (Dispatch ae66722b, a44049eb, da5d5a6b). v0.4
 applied the final review. v0.5 reframes the problem generally and renames the arms
 by mechanism, with no change to the experiment. v0.6 states one primary objective
 with a cut order, drops the "edge" claim, replaces lab-specific justifications with
-general ones, splits H1 and moves the trap work to W2. Not a preregistration. H1–H4 are
-sealed (`/preregister`) before the comparison runs.
+general ones, splits H1 and moves the trap work to W2. v0.7 records the experiment as
+built (next section). Not a preregistration. H1–H3 are sealed (`/preregister`) before
+the comparison runs.
+
+## As built (2026-11-14)
+
+The code now exists and departs from the plan below in these ways. Each is explained in
+[docs/DECISIONS.md](docs/DECISIONS.md); where this section and a later one disagree, this one is current.
+
+| Plan | As built | Why |
+|---|---|---|
+| One 100 Hz loop for policy and lower layer | **Policy at 25 Hz, lower layer at 100 Hz** (a command is held for 4 control ticks) | at 100 Hz no arm learned in pilots; also the rate structure of the source papers |
+| Reward: −distance − collision − smoothness + bonus | adds a **progress term** (100 × metres closed per tick) | the per-step signal was too weak against the value scale |
+| Raw observations | **fixed-constant scaling** of every observation | unscaled, policies ignored target position |
+| SAC defaults | γ 0.96 per decision (1 s horizon), entropy coefficient starts at 0.1 | pilots p1–p4 |
+| Own CS285 SAC, gated against SB3 | **Stable-Baselines3 SAC for every arm** | the own implementation is not on the build machine; the gate has not run |
+| Budget ≤ 200 k steps per run | **100 k decisions = 400 k control ticks** (4,000 s of robot time) per run, proposed | measured 30 decisions/s per run; 9 runs ≈ 3 h on three cores |
+| Contact handling unspecified | contact **does not end** the episode; it costs reward and voids success | ending on contact would reward crashing under a −distance reward |
+| H4 as a sealed hypothesis | **H4 is a reported measurement** | latency was observed during development, before any seal |
+| Trap rule + witnesses in W2 | **done**: `scenes/traps_v1.json`, 10 scenes, no controller run on it | — |
+
+State: environment, constraint layer, field arm, 20 tests, training/evaluation/campaign
+scripts and the report generator are committed. Latency and scaling have a first result
+(`results/latency_aarch64_n1_loaded/`). **No comparison run exists.** Pilot runs (seed 999)
+were used only to make training work and are listed in the decision log.
 
 ---
 
@@ -164,9 +187,11 @@ division of labour and reports the lag failure.)
 
 ## 5. Task
 
-- Robot: Menagerie `panda_nohand.xml`, 7-DoF. Physics 500 Hz, control 100 Hz, episode 8 s.
+- Robot: Menagerie `panda_nohand.xml`, 7-DoF. Physics 500 Hz, lower layer 100 Hz, policy
+  25 Hz, episode 8 s.
 - Target: random linear-bounce trajectory, speed U(0, 0.15) m/s.
-- Success: EE within 2 cm of target for 0.5 s, no collision.
+- Success: EE within 2 cm of target for 0.5 s (this ends the episode) with no
+  robot-obstacle contact at any physics substep of the episode.
 - **Obstacles: at most 2 spheres in every scene.** r 4–8 cm, half moving ≤ 0.1 m/s.
   Fixed encoding: 2 slots × (centre, velocity, radius, present-flag). Policy and QP
   see the same obstacles.
@@ -203,7 +228,9 @@ speed 0.3 m/s, actuator delay 2 steps. Report success and tracking error.
 
 ## 8. Latency study (Q3)
 
-Runs without RL, in parallel during weeks 1–2. Three timing classes, kept separate:
+Runs without RL. First result: `results/latency_aarch64_n1_loaded/REPORT.md` (measured
+with three other cores busy; an idle-host rerun is still to do). Three timing classes,
+kept separate:
 
 1. **Field-QP controller step** (no network): obs → QP build → solve.
 2. **TS-QP end-to-end step**: obs → policy inference → QP build → solve.
@@ -244,7 +271,7 @@ but is well below OSQP's. The two are unpaired. W1 rollout timing replaces this.
 
 ## 9. Hypotheses (sealed before the comparison runs)
 
-- **H1:** TS-QP reaches 80 % success in fewer steps than E2E. Seeds that never reach
+- **H1:** TS-QP reaches 80 % success in fewer control ticks than E2E. Seeds that never reach
   80 % are **censored at the budget** ("not reached"). Individual seed curves are
   always shown.
 - **E1 (exploratory, not a hypothesis test):** how the E2E→TS-QP gap splits between
@@ -253,8 +280,10 @@ but is well below OSQP's. The two are unpaired. W1 rollout timing replaces this.
 - **H2:** TS-QP and Field-QP have ~0 substep collisions and limit violations. E2E and TS-DLS do not.
 - **H3 (tier 3, dropped with the trap scenes if they are cut):** On the frozen static
   trap set, TS-QP succeeds on more scenes than Field-QP (paired).
-- **H4:** On the timed path (§8), QP time grows super-linearly in DoF (rows fixed) and
-  in rows (DoF fixed). 7-DoF rollouts stay within 2 ms at p99 with an active-set solver.
+- **M4 (measurement, not a sealed hypothesis; was H4):** on the timed path (§8), how QP
+  time grows with DoF (rows fixed) and with rows (DoF fixed), and whether 7-DoF rollouts
+  stay within 2 ms at p99 with an active-set solver. The first measurement did **not**
+  show super-linear growth of solve time in the swept range.
 
 "E2E wins somewhere" is a valid outcome. For example, a 3-D task-space action cannot
 choose the elbow posture, so TS-QP may stall where E2E routes around.
@@ -274,9 +303,11 @@ reactive-reach/
   envs/witness.py       joint-space RRT witness for trap scenes
   control/qp.py         one QP builder (TS-QP, Field-QP)
   control/dls.py        TS-DLS;  control/field.py  Field-QP's field
-  agents/               own CS285 SAC + SB3 wrapper
-  bench/                qp_latency_smoke.py, rollout_timing.py, chains.py
-  analysis/             curves, violations, trap table, latency plots
+  scripts/              train.py (SB3 SAC), rollout.py (evaluation + per-tick timing),
+                        campaign.sh, latency.sh, make_traps.py
+  bench/                qp_latency_smoke.py, chains.py, noise_floor.py
+  analysis/report.py    curves, outcome tables, latency and scaling figures
+  scenes/traps_v1.json  frozen trap set with witnesses
   tests/                DLS == QP on inactive constraints; approaching sphere; distance gradients
   runs/<arm>/<seed>/    git SHA, config, versions, host (gitignored)
 ```
@@ -285,7 +316,7 @@ reactive-reach/
   proxqp, quadprog). Menagerie Panda in `third_party/`.
 - mink is a cross-check for the QP builder only. The experiment QP stays explicit.
 - **SAC gate (≤ 1 day):** own SAC vs SB3 SAC, one seed each on an E2E pilot. If they
-  disagree materially, use SB3 for all arms and note it.
+  disagree materially, use SB3 for all arms and note it. *Not run yet; SB3 is used.*
 - **Time a real TS-QP pilot before committing the 9 runs** (3 learned arms × 3 seeds).
   It pays a QP every step, so it is the slowest arm. If the runs don't fit two
   nights, cut steps, not arms.

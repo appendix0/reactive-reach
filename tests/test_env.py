@@ -72,12 +72,12 @@ def test_contact_is_counted_at_physics_substeps():
 
 
 def test_executed_velocity_is_what_the_observation_and_penalty_use():
-    env = ReachEnv("ts_qp")
+    env = ReachEnv("ts_qp", Config(policy_repeat=1))
     obs, _ = env.reset(seed=2)
     a = np.array([1.0, 0.0, 0.0], np.float32)
     qd, _ = env.lower_layer(a)
     obs, r, *_ = env.step(a)
-    np.testing.assert_allclose(obs[SL_PREV], qd, atol=1e-6)
+    np.testing.assert_allclose(env.unscale(obs)[SL_PREV], qd, atol=1e-5)
 
 
 def test_sampled_scenes_start_collision_free():
@@ -91,8 +91,7 @@ def test_sampled_scenes_start_collision_free():
 
 
 def test_normalised_observation_is_order_one_and_inverts():
-    cfg = Config(normalize_obs=True)
-    env, raw_env = ReachEnv("ts_qp", cfg), ReachEnv("ts_qp")
+    env, raw_env = ReachEnv("ts_qp"), ReachEnv("ts_qp", Config(normalize_obs=False))
     obs, _ = env.reset(seed=4)
     raw, _ = raw_env.reset(seed=4)
     present = np.repeat(raw[SL_OBS].reshape(-1, 8)[:, 7] > 0, 8)
@@ -108,11 +107,19 @@ def test_normalised_observation_is_order_one_and_inverts():
 
 
 def test_progress_term_rewards_closing_distance():
-    env = ReachEnv("ts_qp", Config(w_progress=100.0, obs_count_probs=(1.0, 0.0, 0.0)))
-    base = ReachEnv("ts_qp", Config(obs_count_probs=(1.0, 0.0, 0.0)))
+    env = ReachEnv("ts_qp", Config(obs_count_probs=(1.0, 0.0, 0.0)))
+    base = ReachEnv("ts_qp", Config(w_progress=0.0, obs_count_probs=(1.0, 0.0, 0.0)))
     o1, _ = env.reset(seed=6)
     o2, _ = base.reset(seed=6)
     a = env.field_action(o1)
     _, r1, *_ = env.step(a)
     _, r2, *_ = base.step(a)
     assert r1 > r2
+
+
+def test_command_is_held_while_the_lower_layer_runs_every_tick():
+    env = ReachEnv("ts_qp")
+    obs, _ = env.reset(seed=8)
+    _, _, _, _, info = env.step(env.field_action(obs))
+    assert len(info["ticks"]) == env.cfg.policy_repeat == 4
+    assert env.t == 4 and all(t["t_solve"] > 0 for t in info["ticks"])

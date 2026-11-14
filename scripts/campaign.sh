@@ -2,7 +2,7 @@
 # The comparison campaign, one phase at a time. Every phase writes under $OUT and is
 # safe to re-run: finished runs (done.json / summary.json) are skipped.
 #
-#   scripts/campaign.sh train     3 learned arms x $SEEDS, $STEPS steps each, 3 runs side by side
+#   scripts/campaign.sh train     3 learned arms x $SEEDS, $STEPS decisions each, 3 runs side by side
 #   scripts/campaign.sh final     trained policies + Field-QP on the $EPISODES seeded scenes
 #   scripts/campaign.sh traps     the frozen trap set (tier 3)
 #   scripts/campaign.sh robust    push / fast target / actuator delay (tier 4)
@@ -14,10 +14,10 @@ cd "$(dirname "$0")/.."
 
 PY=${PY:-python}
 OUT=${OUT:-runs/campaign}
-STEPS=${STEPS:-200000}
+STEPS=${STEPS:-100000}          # policy decisions per run = 400k control ticks
 SEEDS=${SEEDS:-"0 1 2"}
 EPISODES=${EPISODES:-200}
-EVAL_EVERY=${EVAL_EVERY:-10000}
+EVAL_EVERY=${EVAL_EVERY:-5000}
 EVAL_EPISODES=${EVAL_EPISODES:-30}
 CORES=(${CORES:-0 1 2})
 TRAPS=${TRAPS:-scenes/traps_v1.json}
