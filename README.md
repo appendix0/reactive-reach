@@ -29,6 +29,7 @@ control/qp.py        the constraint layer        control/dls.py   TS-DLS mapping
 control/field.py     Field-QP's velocity field
 scripts/train.py     SAC training, one run       scripts/rollout.py  evaluation + per-tick timing
 scripts/render.py    rollouts as a captioned video
+scripts/push_hub.py  publish a campaign's runs, checkpoints, logs and videos to Hugging Face
 bench/chains.py      QP cost vs DoF and vs rows  bench/qp_latency_smoke.py  first smoke (2026-11-06)
 analysis/report.py   tables and figures from run directories
 tests/               controller and environment checks
@@ -39,7 +40,7 @@ runs/                run outputs (not tracked); each has meta.json with commit, 
 
 ```sh
 python3 -m venv .venv && . .venv/bin/activate
-pip install mujoco qpsolvers[daqp,osqp,quadprog,proxqp] gymnasium stable-baselines3 scipy matplotlib pytest imageio imageio-ffmpeg
+pip install mujoco qpsolvers[daqp,osqp,quadprog,proxqp] gymnasium stable-baselines3 scipy matplotlib pytest imageio imageio-ffmpeg tensorboard huggingface_hub
 git clone --depth 1 --filter=blob:none --sparse https://github.com/google-deepmind/mujoco_menagerie third_party/menagerie
 git -C third_party/menagerie sparse-checkout set franka_emika_panda
 python -m pytest -q
@@ -61,3 +62,15 @@ MUJOCO_GL=egl python scripts/render.py --arm ts_qp --policy field --episodes 3 -
 ```
 
 Evaluation scene `i` is drawn from seed `100000 + i` and is the same for every arm.
+
+## Learning process and Hugging Face
+
+Each training run keeps its learning process with standard tools: TensorBoard logs (`tb/`,
+SB3's training metrics plus success, contact, joint-limit and distance metrics), SB3
+`CheckpointCallback` snapshots (`checkpoints/`), and a video of each checkpoint on two
+held-out scenes (`videos/`). Watch locally with `tensorboard --logdir runs/campaign`.
+
+`scripts/campaign.sh hub` publishes a campaign to one Hugging Face model repository
+(private unless `HUB_PUBLIC=1`; log in first with `hf auth login`). The Hub shows the
+TensorBoard logs under "Training metrics". Field-QP has nothing to train; its folder holds
+its evaluations and videos.

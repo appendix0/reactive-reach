@@ -7,6 +7,9 @@
 #   scripts/campaign.sh traps     the frozen trap set (tier 3)
 #   scripts/campaign.sh robust    push / fast target / actuator delay (tier 4)
 #   scripts/campaign.sh report    tables and figures
+#   scripts/campaign.sh videos    Field-QP on held-out and trap scenes, as video (it has no training)
+#   scripts/campaign.sh hub       publish the learning process to Hugging Face ($HUB_REPO, private
+#                                 unless HUB_PUBLIC=1); needs `hf auth login` first
 #
 # Do not start `train` before the preregistration is sealed and /preflight says GO.
 set -euo pipefail
@@ -21,6 +24,7 @@ EVAL_EVERY=${EVAL_EVERY:-5000}
 EVAL_EPISODES=${EVAL_EPISODES:-30}
 CORES=(${CORES:-0 1 2})
 TRAPS=${TRAPS:-scenes/traps_v1.json}
+HUB_REPO=${HUB_REPO:-Appendix0/reactive-reach}
 ARMS=(e2e ts_dls ts_qp)
 
 rollout() {   # rollout <core> <arm> <policy> <outdir> [extra args...]
@@ -66,5 +70,13 @@ case "${1:?phase}" in
     each_policy robust_fast   --episodes "$EPISODES" --set target_speed_override=0.3
     each_policy robust_delay  --episodes "$EPISODES" --set delay_steps=2 ;;
   report) "$PY" analysis/report.py --campaign "$OUT" --out "results/$(basename "$OUT")" ;;
+  videos)
+    mkdir -p "$OUT/field_qp/videos"
+    MUJOCO_GL=${MUJOCO_GL:-egl} "$PY" scripts/render.py --arm ts_qp --policy field --episodes 3 --seed0 50000 \
+      --out "$OUT/field_qp/videos/held_out_scenes.mp4"
+    MUJOCO_GL=${MUJOCO_GL:-egl} "$PY" scripts/render.py --arm ts_qp --policy field --episodes 3 \
+      --scenes "$TRAPS" --out "$OUT/field_qp/videos/trap_scenes.mp4" ;;
+  hub)
+    "$PY" scripts/push_hub.py --campaign "$OUT" --repo "$HUB_REPO" $([ "${HUB_PUBLIC:-0}" = 1 ] && echo --public) ;;
   *) echo "unknown phase $1" >&2; exit 2 ;;
 esac

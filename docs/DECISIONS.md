@@ -52,6 +52,13 @@ Caveat on 14–18: they were chosen by looking at pilot learning curves, mostly 
 are frozen before the campaign and identical across arms, but they were not tuned per arm
 and E2E was not given a separate search.
 
+## 2026-12-01 — keeping the learning process
+
+| # | Decision | Why | Where |
+|---|---|---|---|
+| 22 | **Every training run keeps its learning process with standard tools**: TensorBoard event files (SB3's `tensorboard_log` plus `episode/*` and `eval/*` metrics), SB3 `CheckpointCallback` every 10k decisions, and a video of each checkpoint on held-out scenes 50000–50001. | Roy asked to keep each arm's learning process with well-known tools and save it to his Hugging Face. Checkpoints let any point of a curve be re-evaluated or watched later. | `scripts/train.py` |
+| 23 | **One Hugging Face model repository per campaign**, `Appendix0/reactive-reach` by default, **private** unless `HUB_PUBLIC=1`. | Private until the results are checked; it can be made public with one click. The Hub renders the TensorBoard logs. | `scripts/push_hub.py`, `campaign.sh hub` |
+
 ## Open before preregistration
 
 - Frozen as code defaults at this commit: `policy_repeat` 4, `normalize_obs`, `w_progress` 100, γ 0.96, entropy start 0.1, `e2e_scale` 0.3, `dls_lambda` 0.01, `horizon` 0.1 s, `margin` 0.03 m, `w_collision` 1, `w_smooth` 0.005, bonus 5. The preregistration should cite the commit and `Config().digest()`.
