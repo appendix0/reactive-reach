@@ -123,3 +123,13 @@ def test_command_is_held_while_the_lower_layer_runs_every_tick():
     _, _, _, _, info = env.step(env.field_action(obs))
     assert len(info["ticks"]) == env.cfg.policy_repeat == 4
     assert env.t == 4 and all(t["t_solve"] > 0 for t in info["ticks"])
+
+
+def test_visual_model_does_not_change_the_dynamics():
+    plain, visual = ReachEnv("ts_qp"), ReachEnv("ts_qp", visual=True)
+    a, _ = plain.reset(seed=12)
+    b, _ = visual.reset(seed=12)
+    for _ in range(40):
+        np.testing.assert_array_equal(a, b)
+        a, *_ = plain.step(plain.field_action(a))
+        b, *_ = visual.step(visual.field_action(b))

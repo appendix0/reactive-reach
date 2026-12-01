@@ -77,10 +77,10 @@ def sample_scene(rng, cfg: Config, kin: Kinematics, q_lo, q_hi) -> dict:
 class ReachEnv(gym.Env):
     metadata = {"render_modes": []}
 
-    def __init__(self, arm: str = "ts_qp", cfg: Config = Config()):
+    def __init__(self, arm: str = "ts_qp", cfg: Config = Config(), visual: bool = False):
         assert arm in ARMS, arm
         self.arm, self.cfg = arm, cfg
-        self.model = build_model(cfg.physics_dt)
+        self.model = build_model(cfg.physics_dt, visual)
         self.data = mujoco.MjData(self.model)
         self.kin = Kinematics(self.model, cfg.spheres_per_link)
         self.q_lo, self.q_hi = self.model.jnt_range[:NV, 0].copy(), self.model.jnt_range[:NV, 1].copy()

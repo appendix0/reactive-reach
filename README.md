@@ -28,6 +28,7 @@ control/kinematics.py  controller-side FK, Jacobians, sphere collision model
 control/qp.py        the constraint layer        control/dls.py   TS-DLS mapping
 control/field.py     Field-QP's velocity field
 scripts/train.py     SAC training, one run       scripts/rollout.py  evaluation + per-tick timing
+scripts/render.py    rollouts as a captioned video
 bench/chains.py      QP cost vs DoF and vs rows  bench/qp_latency_smoke.py  first smoke (2026-11-06)
 analysis/report.py   tables and figures from run directories
 tests/               controller and environment checks
@@ -38,7 +39,7 @@ runs/                run outputs (not tracked); each has meta.json with commit, 
 
 ```sh
 python3 -m venv .venv && . .venv/bin/activate
-pip install mujoco qpsolvers[daqp,osqp,quadprog,proxqp] gymnasium stable-baselines3 scipy matplotlib pytest
+pip install mujoco qpsolvers[daqp,osqp,quadprog,proxqp] gymnasium stable-baselines3 scipy matplotlib pytest imageio imageio-ffmpeg
 git clone --depth 1 --filter=blob:none --sparse https://github.com/google-deepmind/mujoco_menagerie third_party/menagerie
 git -C third_party/menagerie sparse-checkout set franka_emika_panda
 python -m pytest -q
@@ -55,6 +56,8 @@ python scripts/train.py --arm ts_qp --seed 0 --steps 100000 --out runs/campaign/
 taskset -c 3 python bench/chains.py --out bench/results/scaling_$(hostname)_$(date +%Y%m%d)
 # tables and figures
 python analysis/report.py --campaign runs/campaign --out results/campaign
+# watch it: record rollouts as a video (works on a headless machine)
+MUJOCO_GL=egl python scripts/render.py --arm ts_qp --policy field --episodes 3 --out videos/field_qp.mp4
 ```
 
 Evaluation scene `i` is drawn from seed `100000 + i` and is the same for every arm.
