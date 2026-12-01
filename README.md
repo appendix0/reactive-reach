@@ -1,6 +1,8 @@
 # Structure vs End-to-End in Reactive Control
 
-**Status (2026-11-14): code, tests and a first latency result exist. No comparison between arms has been run yet.**
+**Status (2026-12-01): the preregistered comparison campaign is complete.** Results below;
+full report in [results/campaign/REPORT.md](results/campaign/REPORT.md). Trained policies,
+checkpoints, TensorBoard logs and videos: [huggingface.co/Appendix0/reactive-reach](https://huggingface.co/Appendix0/reactive-reach).
 
 One controlled MuJoCo experiment asking what a constraint layer between a learned
 policy and a robot's joints buys (learning speed, safety) and what it costs (CPU time
@@ -18,10 +20,50 @@ All arms share the observation, the reward, the scenes and the PD low level.
 The plan, hypotheses and cut order are in [BLUEPRINT.md](BLUEPRINT.md); choices made
 while building are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
+## Results
+
+Three seeds per learned arm, 100,000 policy decisions (400,000 control ticks of 10 ms) each,
+evaluated on 200 held-out scenes. Hypotheses, estimators and decision rules were sealed in
+[preregistrations/2026-12-01_reactive-reach-campaign.md](preregistrations/2026-12-01_reactive-reach-campaign.md)
+before any campaign run.
+
+| Arm | Success | 95 % CI | Episodes with obstacle contact |
+|---|---|---|---|
+| TS-QP | 0.758 | [0.723, 0.792] | 0.000 |
+| TS-DLS | 0.152 | [0.123, 0.182] | 0.303 |
+| E2E | 0.048 | [0.032, 0.067] | 0.373 |
+| Field-QP (no learning; exploratory) | 0.990 | [0.975, 1.000] | 0.000 |
+
+| Hypothesis | Outcome | Paired difference over scenes [95 % CI] |
+|---|---|---|
+| H1 (primary): TS-QP success > E2E | **supported** | +0.710 [+0.667, +0.753]; better on 185 scenes, worse on 0 |
+| H2: TS-QP contact < E2E and < TS-DLS | **supported** | −0.373 [−0.428, −0.318] and −0.303 [−0.357, −0.252] |
+| H3: TS-QP > straight-line Field-QP on 10 trap scenes | **not supported (null)** | −0.267 [−0.567, 0.000] (TS-QP 1 of 30 runs, Field-QP 3 of 10) |
+
+- **Robustness of the claims** ([challenge/results/REPORT.md](challenge/results/REPORT.md)): H1 stays
+  positive with intervals excluding zero in all 12 pre-committed alternative analyses (+0.305 to
+  +0.783; the success radius moves it most), and TS-QP has zero contact episodes in every one. A
+  placebo passes: with no obstacles, TS-QP policies give identical outcomes through damped least
+  squares and through the QP (189 of 189 episodes).
+- **Where the gain comes from (exploratory):** TS-QP-trained policies driven without the QP keep
+  success 0.605 (TS-DLS-trained: 0.152) but lose the safety (contact 0.332). Most of the success
+  gain comes from training with the QP in the loop; the zero-contact behaviour comes from the QP at
+  run time.
+- **Cost:** on one idle Ampere Neoverse-N1 core, a whole TS-QP control tick (policy network,
+  kinematics, Python QP build, DAQP solve) took 675 µs median, 914 µs p99, 1,726 µs at worst; no
+  tick exceeded 2 ms. The DAQP solve alone took 62 µs median; OSQP took 1,034 µs on the same
+  rollouts ([results/latency_aarch64_n1_idle/REPORT.md](results/latency_aarch64_n1_idle/REPORT.md)).
+- **Limits:** settings were chosen mostly from task-space pilots and E2E received only an
+  action-scale search, so the size of H1 is not evidence that E2E cannot learn the task with more
+  tuning. The 30 N push test was uninformative (the position controller absorbs it). Simulation
+  only; 3 seeds; 3-D position control of the hand.
+- **Verification:** every number in the campaign report was recomputed independently from the raw
+  runs ([quality_reports/reproducibility_audit_campaign_report.md](quality_reports/reproducibility_audit_campaign_report.md)).
+
 ## Layout
 
 ```
-envs/config.py       every constant, one place (PILOT values are provisional)
+envs/config.py       every constant, one place (frozen for the campaign)
 envs/model.py        Menagerie Panda + mocap obstacles + target marker
 envs/reach_env.py    gymnasium env, scene sampler, three lower layers, counters
 control/kinematics.py  controller-side FK, Jacobians, sphere collision model
