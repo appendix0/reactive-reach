@@ -12,7 +12,7 @@ avoiding up to two spheres, some of them moving.
 | E2E | SAC, 7-D joint velocity | clip | yes |
 | TS-DLS | SAC, 3-D end-effector velocity | damped least squares | yes |
 | TS-QP | SAC, 3-D end-effector velocity | joint-space QP (limits, collisions) | yes |
-| Field-QP | hand-designed field | the same QP | no |
+| Field-QP | hand-designed straight-line field | the same QP | no |
 
 All arms share the observation, the reward, the scenes and the PD low level.
 The plan, hypotheses and cut order are in [BLUEPRINT.md](BLUEPRINT.md); choices made
@@ -49,7 +49,7 @@ python -m pytest -q
 ## Use
 
 ```sh
-# hand-designed field through the QP, 300 seeded scenes, with per-tick timing
+# straight-line field through the QP, 300 seeded scenes, with per-tick timing
 python scripts/rollout.py --arm ts_qp --policy field --episodes 300 --out runs/eval/field_qp
 # one training run
 python scripts/train.py --arm ts_qp --seed 0 --steps 100000 --out runs/campaign/ts_qp/s0   # 100k decisions

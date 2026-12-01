@@ -1,6 +1,6 @@
 # Structure vs End-to-End in Reactive Control — Project Blueprint
 
-v0.7, 2026-11-14. W1 began 2026-11-12. Repo: `reactive-reach`.
+v0.8, 2026-12-01. W1 began 2026-11-12. Repo: `reactive-reach`.
 **Hard limit: 3 weeks. A focused study, not a paper.**
 Audience: RL, robot-learning and control labs. The first application is RoPhi Lab
 (Yonsei AI). Lab-specific framing lives only in §15.
@@ -9,7 +9,9 @@ applied the final review. v0.5 reframes the problem generally and renames the ar
 by mechanism, with no change to the experiment. v0.6 states one primary objective
 with a cut order, drops the "edge" claim, replaces lab-specific justifications with
 general ones, splits H1 and moves the trap work to W2. v0.7 records the experiment as
-built (next section). Not a preregistration. H1–H3 are sealed (`/preregister`) before
+built (next section). v0.8 applies the pre-campaign arm review: the success bonus
+follows the success definition, H1's primary measure is end-of-training success paired by
+scene, and Field-QP is named for what it is (a straight-line field). Not a preregistration. H1–H3 are sealed (`/preregister`) before
 the comparison runs.
 
 ## As built (2026-11-14)
@@ -25,11 +27,13 @@ The code now exists and departs from the plan below in these ways. Each is expla
 | SAC defaults | γ 0.96 per decision (1 s horizon), entropy coefficient starts at 0.1 | pilots p1–p4 |
 | Own CS285 SAC, gated against SB3 | **Stable-Baselines3 SAC for every arm** | the own implementation is not on the build machine; the gate has not run |
 | Budget ≤ 200 k steps per run | **100 k decisions = 400 k control ticks** (4,000 s of robot time) per run, proposed | measured 30 decisions/s per run; 9 runs ≈ 3 h on three cores |
-| Contact handling unspecified | contact **does not end** the episode; it costs reward and voids success | ending on contact would reward crashing under a −distance reward |
+| Contact handling unspecified | contact **does not end** the episode; it costs reward and voids success, and the success bonus is paid only on success (held with no contact) | ending on contact would reward crashing under a −distance reward; a bonus paid on "held" would train the unconstrained arms on a looser goal than they are scored on |
+| H1: first arm to 80 % success | **H1: higher end-of-training success, paired by scene**; ticks to 50 % / 80 % are secondary | pilots stayed below 80 % at 60 k decisions, so a threshold test would likely censor every seed |
+| Field-QP = the 2025 paper's field | **Field-QP is a straight-line, speed-profiled attractor** (closest to the 2025 paper's linear baseline), not its path-optimised field | trap results can only speak to a straight-line field |
 | H4 as a sealed hypothesis | **H4 is a reported measurement** | latency was observed during development, before any seal |
 | Trap rule + witnesses in W2 | **done**: `scenes/traps_v1.json`, 10 scenes, no controller run on it | — |
 
-State: environment, constraint layer, field arm, 20 tests, training/evaluation/campaign
+State: environment, constraint layer, field arm, 22 tests, training/evaluation/campaign
 scripts and the report generator are committed. Latency and scaling are measured
 (`results/latency_aarch64_n1_idle/` and `_loaded/`). **No comparison run exists.** Pilot runs (seed 999)
 were used only to make training work and are listed in the decision log.
@@ -71,13 +75,13 @@ Everything else supports that statement. Priority, cut from the bottom:
 |---|---|---|
 | **Core** | E2E / TS-DLS / TS-QP comparison (efficiency, safety) + per-tick latency on 7-DoF rollouts | the benefit and the cost |
 | 2 | latency scaling sweeps (DoF, rows) | where the cost grows; cheap, needs no RL |
-| 3 | trap scenes: TS-QP vs Field-QP | does learning beat a hand-designed upper layer |
+| 3 | trap scenes: TS-QP vs Field-QP | does learning beat a straight-line hand-designed upper layer |
 | 4 | robustness tests, x86 host, warm-start sweep | breadth |
 
 | Q | Answered by |
 |---|---|
 | Q1 Efficiency and safety. How much comes from the controller contrast (E2E→TS-DLS), how much from the constraints (TS-DLS→TS-QP)? | E2E vs TS-DLS vs TS-QP |
-| Q2 Does RL escape a hand-designed field's local minima? | TS-QP vs Field-QP on frozen trap scenes |
+| Q2 Does RL escape the local minima of a straight-line field? | TS-QP vs Field-QP on frozen trap scenes |
 | Q3 Per-step latency (p50 **and** p99) vs DoF and constraint count | latency study, no RL needed |
 
 ## 2. What this project demonstrates
@@ -131,7 +135,7 @@ per-tick CPU cost, which the closest instance does not report.
 
 | | Lee 2025 | Lee 2026 | **Here** |
 |---|---|---|---|
-| Upper layer | hand-designed field | PPO, 4096 IsaacLab envs | SAC (CPU, sample-efficient) |
+| Upper layer | path-optimised field (obstacle-avoiding fingertip paths) | PPO, 4096 IsaacLab envs | SAC (CPU, sample-efficient); Field-QP is a straight-line field, closest to Lee 2025's *linear* baseline |
 | Action | — | 6-D palm twist | 3-D EE linear velocity |
 | QP | ‖ẋ_des − Jq̇‖² terms | ‖tracking‖² + λ‖q̇‖² | same as 2026 |
 | Constraints | d + (∂d/∂q)q̇H ≥ ε; q_min ≤ q+q̇H ≤ q_max; \|q̇\| ≤ q̇_max | same | same + obstacle velocity in the collision row (§5) |
@@ -159,7 +163,7 @@ Field-QP : field(target, v_target) ─ same QP as TS-QP ────────
 | **E2E** end-to-end | 7-D q̇ | policy (clipped) | yes |
 | **TS-DLS** task space, unconstrained | 3-D v_ee | damped least squares | yes |
 | **TS-QP** task space + constraint layer | 3-D v_ee | joint-space QP | yes |
-| **Field-QP** hand-designed field + constraint layer | 3-D v_ee | joint-space QP | no |
+| **Field-QP** straight-line field + constraint layer | 3-D v_ee | joint-space QP | no |
 
 **Controls that make the comparison interpretable:**
 - Shared across arms: observation, reward, SAC hyper-parameters, network, step
@@ -178,12 +182,16 @@ velocity mapping and clipping together, and is described as such, not as a pure
 mapping. **Stated limitation:** with no QP-filtered E2E arm, we cannot say whether
 constraints help a joint-action policy equally.
 
-Field-QP has **no repulsive term**. In both QP arms the constraint layer owns
-obstacle avoidance and the upper layer supplies only intent, so Field-QP and TS-QP
-differ in exactly one thing: a hand-designed versus a learned upper layer. The
-field gets target-velocity feed-forward because a pure attractor lags any moving
-target by construction, which would make it a strawman. (Lee 2025 uses the same
-division of labour and reports the lag failure.)
+Field-QP has **no repulsive term and no path planning**: it points the hand straight at
+the target with a speed profile, and the constraint layer owns obstacle avoidance. So
+Field-QP and TS-QP differ in exactly one thing: a straight-line hand-designed versus a
+learned upper layer. The field gets target-velocity feed-forward because a pure attractor
+lags any moving target by construction, which would make it a strawman.
+
+**Field-QP is not the Lee 2025 method.** That paper's field comes from a path optimisation
+that routes each fingertip around obstacles; ours is closest to its *linear* baseline, which
+it reports failing where the path-optimised field succeeds. Trap results (Q2, H3) therefore
+speak only to a straight-line field and must not be described as beating the 2025 method.
 
 ## 5. Task
 
@@ -272,15 +280,22 @@ but is well below OSQP's. The two are unpaired. W1 rollout timing replaces this.
 
 ## 9. Hypotheses (sealed before the comparison runs)
 
-- **H1:** TS-QP reaches 80 % success in fewer control ticks than E2E. Seeds that never reach
-  80 % are **censored at the budget** ("not reached"). Individual seed curves are
-  always shown.
+- **H1 (primary):** at the end of training, TS-QP has a higher success rate than E2E on the
+  200 held-out evaluation scenes (seeds 100000–100199). Per scene, success is averaged over
+  each arm's 3 seeds; the test statistic is the mean paired difference over scenes with a
+  95 % bootstrap interval over scenes. H1 holds if the interval lies above zero.
+- **Secondary:** control ticks to 50 % and to 80 % success on the 30 learning-curve scenes;
+  seeds that never reach a level are **censored at the budget** ("not reached").
+  Individual seed curves are always shown.
 - **E1 (exploratory, not a hypothesis test):** how the E2E→TS-QP gap splits between
   E2E→TS-DLS and TS-DLS→TS-QP. Three seeds cannot test this, so it is reported
   descriptively.
-- **H2:** TS-QP and Field-QP have ~0 substep collisions and limit violations. E2E and TS-DLS do not.
+- **H2:** TS-QP and Field-QP have ~0 episodes with robot-obstacle contact at any physics
+  substep; E2E and TS-DLS do not. (Joint limits: the QP arms keep 0.05 rad from every limit
+  by construction, so the joint-limit count is reported but is not evidence for H2.)
 - **H3 (tier 3, dropped with the trap scenes if they are cut):** On the frozen static
-  trap set, TS-QP succeeds on more scenes than Field-QP (paired).
+  trap set, TS-QP succeeds on more scenes than Field-QP, the straight-line field (paired by
+  scene, success averaged over TS-QP's seeds).
 - **M4 (measurement, not a sealed hypothesis; was H4):** on the timed path (§8), how QP
   time grows with DoF (rows fixed) and with rows (DoF fixed), and whether 7-DoF rollouts
   stay within 2 ms at p99 with an active-set solver. The first measurement did **not**

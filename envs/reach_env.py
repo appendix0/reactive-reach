@@ -265,17 +265,18 @@ class ReachEnv(gym.Env):
                 s["min_clearance"] = min(s["min_clearance"], float(clr))
 
         held = self.hold >= cfg.hold_steps
+        success = held and s["contact_substeps"] == 0      # the evaluation's definition, exactly
         reward = (-dist + cfg.w_progress * (self.prev_dist - dist)
                   - cfg.w_collision * (contact_substeps > 0)
                   - cfg.w_smooth * float(np.sum((qd - prev_qd) ** 2))
-                  + cfg.success_bonus * held)
+                  + cfg.success_bonus * success)
         self.prev_dist = dist
         terminated, truncated = held, self.t >= cfg.max_steps
         info = dict(dist=dist, contact=contact_substeps > 0, limit=limit, tick=tick, pushing=pushing)
         if terminated or truncated:
             info["episode_stats"] = dict(
                 s, steps=self.t, held=bool(held), collided=s["contact_substeps"] > 0,
-                success=bool(held and s["contact_substeps"] == 0),
+                success=bool(success),
                 final_dist=dist, mean_dist=s["dist_sum"] / self.t, n_obstacles=int(self.o_present.sum()))
         return obs, reward, terminated, truncated, info
 

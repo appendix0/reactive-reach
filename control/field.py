@@ -1,4 +1,6 @@
-"""Field-QP upper layer: a hand-designed task-space velocity field (no learning).
+"""Field-QP upper layer: a hand-designed, straight-line task-space velocity field (no learning).
+
+Not the path-optimised field of Lee et al. 2025; closest to that paper's linear baseline.
 
 A speed-profiled attractor toward the target plus target-velocity feed-forward.
 It has no repulsive term: obstacle avoidance belongs to the QP layer, exactly as

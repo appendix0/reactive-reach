@@ -59,8 +59,17 @@ and E2E was not given a separate search.
 | 22 | **Every training run keeps its learning process with standard tools**: TensorBoard event files (SB3's `tensorboard_log` plus `episode/*` and `eval/*` metrics), SB3 `CheckpointCallback` every 10k decisions, and a video of each checkpoint on held-out scenes 50000–50001. | Roy asked to keep each arm's learning process with well-known tools and save it to his Hugging Face. Checkpoints let any point of a curve be re-evaluated or watched later. | `scripts/train.py` |
 | 23 | **One Hugging Face model repository per campaign**, `Appendix0/reactive-reach` by default, **private** unless `HUB_PUBLIC=1`. | Private until the results are checked; it can be made public with one click. The Hub renders the TensorBoard logs. | `scripts/push_hub.py`, `campaign.sh hub` |
 
+## 2026-12-01 — pre-campaign arm review (approved by Roy)
+
+| # | Decision | Why | Where |
+|---|---|---|---|
+| 24 | **The success bonus is paid only on success** (held for 0.5 s with no contact in the episode), the same definition the evaluation uses. | It was paid on "held", so the unconstrained arms were trained on a looser goal than they are scored on. | `ReachEnv._tick`, test `test_success_bonus_is_paid_only_on_success_as_evaluated` |
+| 25 | **H1's primary measure is end-of-training success, paired by scene** (200 held-out scenes, success averaged over seeds, bootstrap over scenes). Ticks to 50 % and 80 % are secondary. | Pilots stayed below 80 % at 60k decisions; a first-to-80 % test would likely censor every seed. | `analysis/report.py` (`paired`), BLUEPRINT §9 |
+| 26 | **Field-QP is described as a straight-line field**, closest to Lee 2025's linear baseline, not its path-optimised method. | Trap results can only speak to the field actually built. | BLUEPRINT §3–4, §9; `control/field.py` |
+| 27 | **The report now reads the trap and robustness phases.** | An earlier edit that added them never landed (a command was refused), so `campaign.sh traps` and `robust` wrote results nothing read. Found while applying 25. | `analysis/report.py` |
+
 ## Open before preregistration
 
-- Frozen as code defaults at this commit: `policy_repeat` 4, `normalize_obs`, `w_progress` 100, γ 0.96, entropy start 0.1, `e2e_scale` 0.3, `dls_lambda` 0.01, `horizon` 0.1 s, `margin` 0.03 m, `w_collision` 1, `w_smooth` 0.005, bonus 5. The preregistration should cite the commit and `Config().digest()`.
+- Frozen as code defaults at this commit: `policy_repeat` 4, `normalize_obs`, `w_progress` 100, γ 0.96, entropy start 0.1, `e2e_scale` 0.3, `dls_lambda` 0.01, `horizon` 0.1 s, `margin` 0.03 m, `w_collision` 1, `w_smooth` 0.005, bonus 5 (on success only, decision 24). The preregistration should cite the commit and `Config().digest()`.
 - Campaign budget proposed, not sealed: 100k decisions (400k control ticks) per run, seeds 0, 1, 2, about 56 min per run at 30 decisions/s.
 - Trap scenes (tier 3): `scenes/traps_v1.json` is frozen (10 scenes, witnesses logged). No controller has been run on it.

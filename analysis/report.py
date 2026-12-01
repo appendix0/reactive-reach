@@ -21,7 +21,7 @@ LABEL = {"e2e": "E2E", "ts_dls": "TS-DLS", "ts_qp": "TS-QP", "field_qp": "Field-
 COLOR = {"e2e": "#2a78d6", "ts_dls": "#eb6834", "ts_qp": "#1baf7a", "field_qp": "#eda100"}
 SOLVER_COLOR = {"daqp": "#2a78d6", "quadprog": "#eb6834", "osqp": "#1baf7a"}
 INK, MUTED, GRID, SURFACE = "#1f1f1e", "#6b6a63", "#e6e5df", "#fcfcfb"
-THRESHOLD = 0.80
+THRESHOLDS = (0.50, 0.80)      # secondary measure: control ticks to reach each success level
 BUDGETS_US = {"100 Hz": 10_000, "500 Hz": 2_000, "1 kHz": 1_000}
 
 
@@ -66,18 +66,23 @@ def learning(campaign: Path, out: Path, lines: list):
     fig, ax = plt.subplots(figsize=(7.2, 4.2), facecolor=SURFACE)
     ends = []
     lines += ["## Learning efficiency", "",
-              f"Deterministic policy on the held-out evaluation scenes. Budgets are counted in control ticks (10 ms of robot time). Ticks to {THRESHOLD:.0%} success "
-              "is the first evaluation at or above the threshold; a seed that never reaches it is "
-              "censored at its budget.", "",
-              "| Arm | Seed | Budget (control ticks) | Ticks to 80% | Final success | Source |", "|---|---|---|---|---|---|"]
+              "Secondary measure. Deterministic policy on 30 held-out scenes (seeds 50000+) every "
+              "evaluation interval. Budgets are counted in control ticks (10 ms of robot time). Ticks to a "
+              "success level is the first evaluation at or above it; a seed that never reaches it is "
+              "censored at its budget. The primary measure is the paired end-of-training comparison above.", "",
+              "| Arm | Seed | Budget (control ticks) | Ticks to 50% | Ticks to 80% | Final success | Source |",
+              "|---|---|---|---|---|---|---|"]
     for arm, seeds in curves.items():
         for name, rows in seeds.items():
             t = np.array([r["t"] for r in rows])
             s = np.array([r["success"] for r in rows])
             ax.plot(t, s, color=COLOR[arm], linewidth=0.9, alpha=0.45)
-            hit = np.flatnonzero(s >= THRESHOLD)
-            reached = f"{t[hit[0]]:,}" if len(hit) else f"not reached (> {t[-1]:,})"
-            lines.append(f"| {LABEL[arm]} | {name} | {t[-1]:,} | {reached} | {s[-1]:.2f} | `{campaign / arm / name}` |")
+            reached = []
+            for level in THRESHOLDS:
+                hit = np.flatnonzero(s >= level)
+                reached.append(f"{t[hit[0]]:,}" if len(hit) else f"not reached (> {t[-1]:,})")
+            lines.append(f"| {LABEL[arm]} | {name} | {t[-1]:,} | {reached[0]} | {reached[1]} | {s[-1]:.2f} | "
+                         f"`{campaign / arm / name}` |")
         common = min(len(r) for r in seeds.values())
         t = np.array([r["t"] for r in next(iter(seeds.values()))[:common]])
         mean = np.mean([[r["success"] for r in rows[:common]] for rows in seeds.values()], axis=0)
@@ -89,7 +94,8 @@ def learning(campaign: Path, out: Path, lines: list):
         ax.annotate(name, (x, y), xytext=(x * 1.02, y_text), textcoords="data", va="center",
                     fontsize=9, color=INK)
     ax.legend(frameon=False, fontsize=8.5, loc="upper left", labelcolor=INK)
-    ax.axhline(THRESHOLD, color=MUTED, linewidth=0.8, linestyle=(0, (4, 3)))
+    for level in THRESHOLDS:
+        ax.axhline(level, color=MUTED, linewidth=0.8, linestyle=(0, (4, 3)))
     ax.set_ylim(-0.03, 1.05)
     ax.margins(x=0.14)
     style(ax, "control ticks of experience (10 ms each)", "success rate (held-out scenes)")
@@ -99,6 +105,46 @@ def learning(campaign: Path, out: Path, lines: list):
     fig.savefig(out / "learning_curves.png", dpi=160)
     plt.close(fig)
     lines += ["", "![learning curves](learning_curves.png)", ""]
+
+
+# --------------------------------------------------------------------------- paired comparison
+PAIRS = [("ts_qp", "e2e", "H1: structure vs end-to-end"),
+         ("ts_dls", "e2e", "E1: controller contrast (exploratory)"),
+         ("ts_qp", "ts_dls", "E1: constraint layer (exploratory)"),
+         ("ts_qp", "field_qp", "learned vs straight-line field, same QP")]
+
+
+def per_scene_success(phase_dir: Path, arm: str):
+    """{scene key: success averaged over the arm's runs}; only scenes every run evaluated."""
+    runs = sorted(d for d in (phase_dir / arm).glob("*") if (d / "episodes.jsonl").exists()) \
+        if (phase_dir / arm).exists() else []
+    if not runs:
+        return {}
+    tables = [{(e["seed"], e["episode"]): float(e["success"]) for e in jsonl(d / "episodes.jsonl")} for d in runs]
+    common = set.intersection(*(set(t) for t in tables))
+    return {k: float(np.mean([t[k] for t in tables])) for k in sorted(common)}
+
+
+def paired(phase_dir: Path, lines: list, title: str, n_boot=10000, seed=0):
+    """Difference in success between two arms on the same scenes, 95% bootstrap over scenes."""
+    rows = []
+    for a, b, question in PAIRS:
+        sa, sb = per_scene_success(phase_dir, a), per_scene_success(phase_dir, b)
+        scenes = sorted(set(sa) & set(sb))
+        if not scenes:
+            continue
+        d = np.array([sa[k] - sb[k] for k in scenes])
+        boots = np.random.default_rng(seed).choice(d, (n_boot, len(d))).mean(axis=1)
+        lo, hi = np.percentile(boots, [2.5, 97.5])
+        rows.append(f"| {question} | {LABEL[a]} − {LABEL[b]} | {len(scenes)} | {d.mean():+.3f} | "
+                    f"[{lo:+.3f}, {hi:+.3f}] | {int((d > 0).sum())} / {int((d < 0).sum())} |")
+    if rows:
+        lines += [f"## {title}", "",
+                  "For each scene, success is averaged over an arm's seeds; the table gives the mean "
+                  "difference over scenes and a 95% bootstrap interval over scenes. Better / worse counts "
+                  "the scenes where the first arm did better or worse.", "",
+                  "| Question | Difference | Scenes | Mean | 95% CI | Better / worse |", "|---|---|---|---|---|---|",
+                  *rows, ""]
 
 
 # --------------------------------------------------------------------------- final eval
@@ -251,8 +297,16 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     lines = [f"# {args.title}", ""]
     if args.campaign:
-        learning(Path(args.campaign), out, lines)
-        final_eval(Path(args.campaign) / "final", out, lines)
+        camp = Path(args.campaign)
+        paired(camp / "final", lines, "End-of-training success, paired by scene (primary measure)")
+        learning(camp, out, lines)
+        final_eval(camp / "final", out, lines)
+        final_eval(camp / "traps", out, lines, "Trap scenes (frozen set, static)")
+        paired(camp / "traps", lines, "Trap scenes, paired by scene")
+        for name, title in (("robust_push", "Robustness: 30 N push for 0.1 s"),
+                            ("robust_fast", "Robustness: target at 0.3 m/s"),
+                            ("robust_delay", "Robustness: 2-step actuator delay")):
+            final_eval(camp / name, out, lines, title)
     if args.latency:
         latency(Path(args.latency), out, lines)
     if args.scaling:

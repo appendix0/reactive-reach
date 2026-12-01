@@ -133,3 +133,23 @@ def test_visual_model_does_not_change_the_dynamics():
         np.testing.assert_array_equal(a, b)
         a, *_ = plain.step(plain.field_action(a))
         b, *_ = visual.step(visual.field_action(b))
+
+
+def test_success_bonus_is_paid_only_on_success_as_evaluated():
+    """Reward and evaluation share one definition: held for 0.5 s with no contact in the episode."""
+    cfg = Config(obs_count_probs=(1.0, 0.0, 0.0), target_speed=(0.0, 0.0))
+    clean, touched = ReachEnv("ts_qp", cfg), ReachEnv("ts_qp", cfg)
+    for env in (clean, touched):
+        env.reset(seed=21)
+    touched.stats["contact_substeps"] = 1        # as if the arm had brushed an obstacle earlier
+    rewards = {}
+    for name, env in (("clean", clean), ("touched", touched)):
+        obs, done, last = env._obs(), False, None
+        while not done:
+            obs, r, term, trunc, info = env.step(env.field_action(obs))
+            done, last = term or trunc, (r, info)
+        rewards[name] = last
+    (r_clean, i_clean), (r_touched, i_touched) = rewards["clean"], rewards["touched"]
+    assert i_clean["episode_stats"]["success"] and i_touched["episode_stats"]["held"]
+    assert not i_touched["episode_stats"]["success"]
+    assert r_clean - r_touched == pytest.approx(clean.cfg.success_bonus, abs=1e-6)
