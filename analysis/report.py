@@ -108,28 +108,30 @@ def learning(campaign: Path, out: Path, lines: list):
 
 
 # --------------------------------------------------------------------------- paired comparison
-PAIRS = [("ts_qp", "e2e", "H1: structure vs end-to-end"),
-         ("ts_dls", "e2e", "E1: controller contrast (exploratory)"),
-         ("ts_qp", "ts_dls", "E1: constraint layer (exploratory)"),
-         ("ts_qp", "field_qp", "learned vs straight-line field, same QP")]
+PAIRS = [("ts_qp", "e2e", "TS-QP vs E2E (H1 on success, H2 on collided)"),
+         ("ts_qp", "ts_dls", "TS-QP vs TS-DLS (H2 on collided; E1 on success)"),
+         ("ts_dls", "e2e", "TS-DLS vs E2E (E1, exploratory)"),
+         ("ts_qp", "field_qp", "TS-QP vs straight-line Field-QP (H3 on traps; exploratory elsewhere)")]
 
 
-def per_scene_success(phase_dir: Path, arm: str):
-    """{scene key: success averaged over the arm's runs}; only scenes every run evaluated."""
+def per_scene(phase_dir: Path, arm: str, key: str = "success"):
+    """{scene key: outcome averaged over the arm's runs}; only scenes every run evaluated."""
     runs = sorted(d for d in (phase_dir / arm).glob("*") if (d / "episodes.jsonl").exists()) \
         if (phase_dir / arm).exists() else []
     if not runs:
         return {}
-    tables = [{(e["seed"], e["episode"]): float(e["success"]) for e in jsonl(d / "episodes.jsonl")} for d in runs]
+    tables = [{(e["seed"], e["episode"]): float(e[key]) for e in jsonl(d / "episodes.jsonl")} for d in runs]
     common = set.intersection(*(set(t) for t in tables))
     return {k: float(np.mean([t[k] for t in tables])) for k in sorted(common)}
 
 
-def paired(phase_dir: Path, lines: list, title: str, n_boot=10000, seed=0):
-    """Difference in success between two arms on the same scenes, 95% bootstrap over scenes."""
+def paired(phase_dir: Path, lines: list, title: str, key="success", n_boot=10000, seed=0):
+    """Difference in an episode outcome (success, or collided) between two arms on the same
+    scenes: per scene the outcome is averaged over an arm's runs; 95% percentile bootstrap
+    over scenes, 10,000 resamples, generator seed 0."""
     rows = []
     for a, b, question in PAIRS:
-        sa, sb = per_scene_success(phase_dir, a), per_scene_success(phase_dir, b)
+        sa, sb = per_scene(phase_dir, a, key), per_scene(phase_dir, b, key)
         scenes = sorted(set(sa) & set(sb))
         if not scenes:
             continue
@@ -140,7 +142,7 @@ def paired(phase_dir: Path, lines: list, title: str, n_boot=10000, seed=0):
                     f"[{lo:+.3f}, {hi:+.3f}] | {int((d > 0).sum())} / {int((d < 0).sum())} |")
     if rows:
         lines += [f"## {title}", "",
-                  "For each scene, success is averaged over an arm's seeds; the table gives the mean "
+                  f"Outcome `{key}`. For each scene it is averaged over an arm's seeds; the table gives the mean "
                   "difference over scenes and a 95% bootstrap interval over scenes. Better / worse counts "
                   "the scenes where the first arm did better or worse.", "",
                   "| Question | Difference | Scenes | Mean | 95% CI | Better / worse |", "|---|---|---|---|---|---|",
@@ -299,6 +301,7 @@ def main():
     if args.campaign:
         camp = Path(args.campaign)
         paired(camp / "final", lines, "End-of-training success, paired by scene (primary measure)")
+        paired(camp / "final", lines, "Episodes with robot-obstacle contact, paired by scene", key="collided")
         learning(camp, out, lines)
         final_eval(camp / "final", out, lines)
         final_eval(camp / "traps", out, lines, "Trap scenes (frozen set, static)")
